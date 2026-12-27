@@ -1,0 +1,97 @@
+.checkPanel {
+  margin: 15px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  padding: 13px 15px;
+  font-size: 13px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.checkHead,
+.checkCaption,
+.checkPanel summary,
+.ciSource {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.checkHead > :last-child,
+.checkPanel summary small,
+.checkCaption button {
+  margin-left: auto;
+}
+.checkPanel summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 500;
+}
+.checkPanel summary::after {
+  content: "⌄";
+  color: var(--muted);
+}
+.checkPanel details[open] summary::after {
+  transform: rotate(180deg);
+}
+.checkPanel small,
+.checkCaption {
+  color: var(--muted);
+  font-size: 12px;
+}
+.checkPanel pre,
+.actionError {
+  white-space: pre-wrap;
+  font:
+    12px/1.65 Consolas,
+    monospace;
+  max-height: 210px;
+  overflow: auto;
+  background: var(--gray-2);
+  border-radius: 5px;
+  margin: 8px 0 0;
+  padding: 10px;
+}
+.checkPanel p {
+  margin: 0;
+}
+.actionError {
+  background: var(--red-2);
+  color: var(--red-11);
+}
+.actionRow {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.actionError p {
+  margin-top: 4px;
+}
+.checkPanel a {
+  color: var(--indigo-11);
+}
+.ciSource {
+  font-size: 13px;
+  color: var(--indigo-11);
+  margin-bottom: 10px;
+}
+form label.autoRepair {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 14px;
+}
+.envBox {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.envBox:has(+ .checkHead) {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 11px;
+  margin-bottom: 2px;
+}
+.envBox .checkCaption code {
+  font-size: 12px;
+  color: var(--indigo-11);
+}

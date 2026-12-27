@@ -1,0 +1,13 @@
+# Optional host worker access. No Docker control socket in the HTTP API.
+services:
+  db:
+    ports:
+      - "127.0.0.1:55433:5432"
+  api:
+    environment:
+      SKILLS_DIR: /opt/skills
+    volumes:
+      - type: bind
+        source: ${STUDIO_SKILLS_DIR:-./.local/skills}
+        target: /opt/skills
+        read_only: true

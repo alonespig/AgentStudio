@@ -1,0 +1,365 @@
+"""Run against a migrated PostgreSQL instance in isolated temporary tables."""
+
+import secrets
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.cli import manage
+from app.config import settings
+from app.db import database, engine
+from app.main import app, attempts
+
+headers = {"X-Studio-Request": "1"}
+owner = "lead@example.com"
+member = {"email": "member@example.com"}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    attempts.clear()
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    monkeypatch.setattr(
+        settings, "provider_key", SecretStr(Fernet.generate_key().decode())
+    )
+    with engine.connect() as conn:
+        tx = conn.begin()
+        for table in (
+            "users",
+            "login_sessions",
+            "projects",
+            "providers",
+            "runs",
+            "run_events",
+        ):
+            conn.execute(
+                text(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)")
+            )
+
+        def db():
+            with Session(
+                conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            ) as s:
+                yield s
+
+        app.dependency_overrides[database] = db
+        try:
+            with TestClient(app, headers=headers) as session:
+                yield session
+        finally:
+            app.dependency_overrides.clear()
+            tx.rollback()
+
+
+def login(client, email, password):
+    return client.post("/api/auth/login", json={"email": email, "password": password})
+
+
+def initialize(client):
+    # CLI service shares the test transaction with the request handlers.
+    gen = app.dependency_overrides[database]()
+    db = next(gen)
+    issued = manage(db, "init-admin", owner)
+    with pytest.raises(ValueError):
+        manage(db, "init-admin", "other@example.com")
+    gen.close()
+    temp = issued.temporary_password
+    first = login(client, owner, temp)
+    assert first.status_code == 200
+    assert "httponly" in first.headers["set-cookie"].lower()
+    assert first.json()["must_change_password"] and first.json()["is_admin"]
+    assert client.get("/api/admin/users").status_code == 403
+    assert client.get("/api/projects").status_code == 403
+    changed = client.post(
+        "/api/auth/password",
+        json={"current": temp, "password": secrets.token_urlsafe(20)},
+    )
+    assert changed.status_code == 200 and not changed.json()["must_change_password"]
+    return changed.json()
+
+
+def test_no_registration_or_web_bootstrap(client):
+    assert client.get("/api/auth/session").json() == {"user": None}
+    for route in ("setup", "register"):
+        assert client.post("/api/auth/" + route, json=member).status_code == 404
+    assert client.post("/api/admin/users", json=member).status_code == 401
+    admin = initialize(client)
+    assert (
+        client.patch(
+            f"/api/admin/users/{admin['id']}", json={"active": False}
+        ).status_code
+        == 403
+    )
+    assert client.post("/api/auth/logout").status_code == 204
+    assert client.get("/api/auth/session").json()["user"] is None
+
+
+def test_account_lifecycle(client):
+    initialize(client)
+    assert (
+        client.post("/api/admin/users", json={**member, "is_admin": True}).status_code
+        == 422
+    )
+    assert client.post("/api/admin/users", json={"email": "invalid"}).status_code == 422
+    issued = client.post("/api/admin/users", json=member)
+    assert issued.status_code == 201
+    password = issued.json()["temporary_password"]
+    assert password not in client.get("/api/admin/users").text
+    assert (
+        client.post(
+            "/api/admin/users", json={"email": member["email"].upper()}
+        ).status_code
+        == 409
+    )
+    path = "/api/admin/users/" + str(issued.json()["account"]["id"])
+    assert client.post("/api/projects", json={"name": "private"}).status_code == 201
+    assert (
+        client.put(
+            "/api/providers/openai", json={"key": secrets.token_hex(16)}
+        ).status_code
+        == 200
+    )
+    with TestClient(app, headers=headers) as other:
+        assert login(other, member["email"], password).status_code == 200
+        assert other.get("/api/providers").status_code == 403
+        assert (
+            other.post(
+                "/api/auth/password", json={"current": password, "password": password}
+            ).status_code
+            == 422
+        )
+        new = secrets.token_urlsafe(20)
+        assert (
+            other.post(
+                "/api/auth/password", json={"current": password, "password": new}
+            ).status_code
+            == 200
+        )
+        assert login(other, member["email"], password).status_code == 401
+        assert other.get("/api/admin/users").status_code == 403
+        assert other.get("/api/providers").json() == []
+        assert other.get("/api/projects").json() == []
+        pid = client.get("/api/projects").json()[0]["id"]
+        queue = f"/api/projects/{pid}/runs"
+        assert other.post(queue, json={"vendor": "fixture"}).status_code == 404
+        rid = client.post(queue, json={"vendor": "fixture"}).json()["id"]
+        path_run = f"/api/runs/{rid}"
+        assert other.get(queue).json() == []
+        for suffix in ("", "/events", "/patch", "/delivery"):
+            assert other.get(path_run + suffix).status_code == 404
+        assert other.get(f"/api/projects/{pid}/issues").status_code == 404
+        digest = {"fingerprint": "0" * 64}
+        assert (
+            other.post(
+                path_run + "/decision", json={**digest, "decision": "approved"}
+            ).status_code
+            == 404
+        )
+        assert (
+            other.post(
+                path_run + "/publish",
+                json={**digest, "login": "test", "title": "test", "confirm": True},
+            ).status_code
+            == 404
+        )
+        assert other.post(path_run + "/cancel").status_code == 404
+        assert client.post(path_run + "/cancel").status_code == 200
+        assert (
+            other.post(
+                "/api/projects", json={"name": "private", "owner_id": 1}
+            ).status_code
+            == 422
+        )
+        assert (
+            other.put(
+                "/api/projects/" + str(client.get("/api/projects").json()[0]["id"]),
+                json={"name": "mine"},
+            ).status_code
+            == 404
+        )
+        assert client.patch(path, json={"active": False}).status_code == 200
+        assert other.get("/api/projects").status_code == 401
+        assert login(other, member["email"], new).status_code == 401
+        assert client.patch(path, json={"active": True}).status_code == 200
+        assert login(other, member["email"], new).status_code == 200
+        changed = client.post(path + "/reset-password").json()["temporary_password"]
+        assert other.get("/api/projects").status_code == 401
+        assert login(other, member["email"], new).status_code == 401
+        assert login(other, member["email"], changed).json()["must_change_password"]
+
+
+def test_provider_key_storage(client, monkeypatch):
+    initialize(client)
+    key = secrets.token_hex(25)
+    path = "/api/providers/deepseek"
+    saved = client.put(path, json={"key": key})
+    assert (
+        saved.status_code == 200
+        and saved.json()["suffix"] == key[-4:]
+        and key not in saved.text
+    )
+    assert key not in client.get("/api/providers").text
+    gen = app.dependency_overrides[database]()
+    assert key not in next(gen).scalar(text("select encrypted_key from providers"))
+    gen.close()
+
+    def get(url, **opts):
+        assert opts["headers"]["Authorization"] == "Bearer " + key
+        assert url == "https://api.deepseek.com/models"
+        return httpx.Response(
+            200, json={"data": [{"id": "sample"}]}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert client.post(path + "/test").json()["models"] == ["sample"]
+    project = client.post("/api/projects", json={"name": "real-model"}).json()
+    queue = f"/api/projects/{project['id']}/runs"
+    form = {"prompt": "task", "vendor": "deepseek", "model": "sample", "share": True}
+    assert client.post(queue, json={**form, "model": "wrong"}).status_code == 422
+    job = client.post(queue, json=form)
+    assert job.status_code == 202 and job.json()["model"] == "sample"
+    assert "encrypted_key" not in job.text
+    client.post("/api/runs/" + str(job.json()["id"]) + "/cancel")
+    assert client.delete(path).status_code == 204
+    assert client.get("/api/providers").json() == []
+
+
+def test_skills(client, tmp_path, monkeypatch):
+    initialize(client)
+    monkeypatch.setattr(settings, "skills_dir", tmp_path)
+    skill = tmp_path / "frontend-design"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("a test skill")
+    assert len(client.get("/api/skills").json()) == 1
+    assert (
+        client.post(
+            "/api/projects", json={"name": "x", "skills": ["../../private"]}
+        ).status_code
+        == 422
+    )
+    project = client.post(
+        "/api/projects", json={"name": "x", "skills": ["frontend-design"]}
+    ).json()
+    assert project["skills"] == ["frontend-design"]
+
+
+def test_csrf_and_validation(client):
+    creds = {"email": owner, "password": secrets.token_hex(24)}
+    assert (
+        client.post(
+            "/api/auth/login", json=creds, headers={"Sec-Fetch-Site": "cross-site"}
+        ).status_code
+        == 403
+    )
+    client.headers.clear()
+    assert client.post("/api/auth/login", json=creds).status_code == 403
+    bad = client.post(
+        "/api/auth/login", json={**creds, "email": "bad"}, headers=headers
+    )
+    assert bad.status_code == 422 and creds["password"] not in bad.text
+
+
+def test_public_repository(client, monkeypatch):
+    initialize(client)
+    created = client.post("/api/projects", json={"name": "project"}).json()
+    path = "/api/projects/" + str(created["id"]) + "/repository"
+    assert (
+        client.put(path, json={"url": "http://127.0.0.1/owner/repo"}).status_code == 422
+    )
+    assert (
+        client.put(
+            path, json={"url": "https://github.com/owner/repo/issues"}
+        ).status_code
+        == 422
+    )
+    sha = "a" * 40
+    tree = "b" * 40
+    responses = [
+        {
+            "private": False,
+            "full_name": "owner/repo",
+            "id": 10,
+            "default_branch": "main",
+        },
+        {"commit": {"sha": sha, "commit": {"tree": {"sha": tree}}}},
+        {"tree": [{"path": "src", "type": "tree"}], "truncated": False},
+    ]
+    original = httpx.Client.get
+
+    def fake(self, url, **kwargs):
+        if not url.startswith("https://api.github.com/"):
+            return original(self, url, **kwargs)
+        return httpx.Response(
+            200, json=responses.pop(0), request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx.Client, "get", fake)
+    linked = client.put(path, json={"url": "https://github.com/owner/repo.git"}).json()
+    assert linked["repository"]["sha"] == sha
+    assert linked["repository"]["entries"] == [{"name": "src", "folder": True}]
+    assert client.delete(path).json()["repository"] is None
+
+
+def test_queue_cancel_replay(client):
+    initialize(client)
+    pid = client.post("/api/projects", json={"name": "run"}).json()["id"]
+    queue = f"/api/projects/{pid}/runs"
+    live = {"vendor": "openai", "model": "test", "prompt": "modify"}
+    assert client.post(queue, json=live).status_code == 422
+    assert (
+        client.post(queue, json={**live, "share": True, "sha": "stale"}).status_code
+        == 409
+    )
+    assert client.post(queue, json={**live, "share": True}).status_code == 422
+    job = client.post(queue, json={"vendor": "fixture", "prompt": "ignored"})
+    assert job.status_code == 202
+    run = job.json()
+    assert run["status"] == "queued" and "orders.mjs" in run["prompt"]
+    assert client.post(queue, json={"vendor": "fixture"}).status_code == 409
+    path = "/api/runs/" + str(run["id"])
+    assert client.post(path + "/cancel").json()["status"] == "cancelled"
+    assert client.get(path + "/patch").status_code == 404
+    assert client.get(path).json()["diff"] == ""
+    replay = client.get(path + "/events")
+    assert replay.text.count("id: ") == 2 and "event: end" in replay.text
+    first = next(
+        line[4:] for line in replay.text.splitlines() if line.startswith("id: ")
+    )
+    response = client.get(path + "/events", headers={"Last-Event-ID": first})
+    assert response.text.count("id: ") == 1 and "已入队" not in response.text
+    assert (
+        client.get(path + "/events", headers={"Last-Event-ID": "invalid"}).status_code
+        == 400
+    )
+
+
+def test_team_settings(client):
+    initialize(client)
+    pid = client.post("/api/projects", json={"name": "parallel"}).json()["id"]
+    uri = f"/api/projects/{pid}/runs"
+    assert (
+        client.post(uri, json={"vendor": "fixture", "team": {"limit": 99}}).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            uri,
+            json={
+                "vendor": "fixture",
+                "team": {"pool": [{"vendor": "openai", "model": "x"}]},
+            },
+        ).status_code
+        == 422
+    )
+    run = client.post(uri, json={"vendor": "fixture", "team": {}}).json()
+    assert run["team"]["limit"] == 2 and run["team"]["agents"] == []
+    path = f"/api/runs/{run['id']}"
+    assert client.get(path + "/patch?agent=A1").status_code == 404
+    assert client.post(path + "/cancel").json()["team"]["phase"] == "cancelled"
+    stream = client.get(path + "/events").text
+    assert "event: team" in stream and "event: end" in stream

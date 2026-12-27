@@ -1,0 +1,469 @@
+.runner h1 {
+  margin: 16px 0 28px;
+  overflow-wrap: anywhere;
+}
+.runGrid {
+  display: grid;
+  grid-template-columns: minmax(240px, 30%) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 26px 4%;
+  align-items: start;
+}
+.runner h2 {
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.runner p {
+  font-size: 13px;
+  line-height: 1.75;
+  margin: 0;
+}
+.setup label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.setup select {
+  width: 100%;
+  padding: 8px;
+  font: inherit;
+  border: 1px solid #c9cfde;
+  border-radius: 7px;
+  color: inherit;
+  background: white;
+}
+.setup .share {
+  display: flex;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.65;
+  gap: 9px;
+  color: var(--muted);
+}
+.share .rt-CheckboxRoot {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.runSource {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.runSource svg {
+  flex-shrink: 0;
+  color: var(--indigo-11);
+}
+.runView,
+.runPlaceholder {
+  grid-area: 1/2/3/3;
+  min-width: 0;
+}
+.runPlaceholder,
+.noPatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 12px;
+  min-height: 355px;
+  padding: 24px;
+  border: 1px dashed #cad1e3;
+  background: #f9faff;
+  text-align: center;
+}
+.runPlaceholder svg {
+  color: var(--indigo-10);
+  margin-bottom: 8px;
+}
+.runRow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.runRow .rt-Badge {
+  margin: 0;
+}
+.runRow .rt-Button {
+  margin-left: auto;
+  margin-right: 0;
+}
+.runView .runMeta {
+  margin: 7px 0;
+  word-break: break-word;
+}
+.runView details {
+  margin: 0;
+}
+.runView details p {
+  white-space: pre-wrap;
+  margin-top: 6px;
+}
+.runTabs {
+  margin: 18px 0 12px;
+  justify-content: space-between;
+}
+.runTabs svg {
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+.runLog,
+.patch {
+  height: clamp(340px, 50vh, 680px);
+  overflow: auto;
+  border-radius: 10px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.runLog {
+  background: #121a2d;
+  color: #d7e1fc;
+  padding: 15px 18px;
+  scrollbar-color: #536381 transparent;
+}
+.runLog,
+.patch pre {
+  font:
+    13px/1.7 Consolas,
+    "Microsoft YaHei",
+    monospace;
+}
+.logEntry {
+  display: grid;
+  grid-template-columns: 64px 47px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 9px;
+  padding: 4px 0;
+}
+.logEntry time {
+  color: #95a4bf;
+  font-size: 12px;
+}
+.logEntry b {
+  color: #a1b5f4;
+  font-size: 12px;
+  font-weight: 500;
+}
+.logEntry span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.logEntry.command span {
+  color: #b1e7ff;
+}
+.logEntry.text span {
+  color: white;
+}
+.logEntry.test b,
+.logEntry.skill b {
+  color: #63dbc6;
+}
+.logEntry.warning,
+.logEntry.warning b {
+  color: #ffb7ab;
+}
+.logEntry.pending {
+  display: flex;
+  color: #adbedf;
+  align-items: center;
+}
+.patch {
+  background: #fafbfe;
+  border: 1px solid var(--line);
+}
+.patch pre {
+  min-width: 100%;
+  width: max-content;
+  margin: 0;
+}
+.patch pre span {
+  display: block;
+  min-height: 22px;
+  padding: 0 14px;
+}
+.patch .plus {
+  background: #dbf7e7;
+  color: #135339;
+}
+.patch .minus {
+  background: #ffe6e9;
+  color: #852437;
+}
+.patch .range {
+  background: #e6edff;
+  color: #354a90;
+}
+.patch .filename {
+  font-weight: 600;
+  background: #edf0f7;
+  padding-block: 9px;
+}
+.runner .passed,
+.runner .failed {
+  color: #08735a;
+  margin-top: 8px;
+}
+.runner .failed {
+  color: #ae2f3e;
+}
+.history {
+  grid-column: 1;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.history h2 {
+  margin-bottom: 12px;
+}
+.history button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+  border: none;
+  text-align: left;
+  font-size: 14px;
+  color: inherit;
+  border-radius: 8px;
+  background: none;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.history .rt-Badge {
+  flex-shrink: 0;
+  margin: 0;
+}
+.history button:hover {
+  background: #f5f7fb;
+}
+.history button[aria-current="true"] {
+  background: #eef2ff;
+}
+.history small {
+  display: block;
+  margin-top: 3px;
+}
+@media (max-width: 1080px) {
+  .runGrid {
+    grid-template-columns: 225px minmax(0, 1fr);
+    column-gap: 3%;
+  }
+  .runLog {
+    padding: 12px;
+  }
+  .logEntry {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .logEntry time {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .runGrid {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    align-items: stretch;
+  }
+  .runPlaceholder {
+    min-height: 210px;
+  }
+  .runView {
+    border-top: 1px solid var(--line);
+    padding-top: 22px;
+  }
+  .runLog,
+  .patch {
+    height: 420px;
+  }
+  .runTabs .rt-Button {
+    margin: 0;
+  }
+  .runner h1 {
+    margin-bottom: 18px;
+  }
+}
+.pool {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pool strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.modelSlot,
+.teamTitle,
+.integrated {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.modelSlot select {
+  min-width: 0;
+  flex: 1;
+}
+.modelSlot .rt-Button {
+  margin: 0;
+}
+.teamBoard {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.teamTitle {
+  padding: 10px 13px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  background: #f5f7fc;
+  color: var(--ink);
+}
+.teamTitle small {
+  font-size: 12px;
+}
+.teamTitle button {
+  padding: 3px 0;
+  color: var(--indigo-11);
+  background: none;
+  border: 0;
+  margin-left: auto;
+}
+.logEntry em {
+  font:
+    600 12px/1.4 Consolas,
+    monospace;
+}
+.runner .agentBrief,
+.integrated {
+  padding: 9px 14px;
+  background: #f5f7fc;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.integrated {
+  color: #0c6d54;
+  background: #f2faf7;
+  font-size: 12px;
+  gap: 6px;
+}
+.logEntry em {
+  color: #8be4d3;
+  margin-right: 8px;
+}
+@media (max-width: 520px) {
+  .teamTitle {
+    gap: 6px;
+  }
+  .teamTitle small {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .modelSlot select {
+    min-height: 42px;
+  }
+}
+.jobFailure {
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}
+.flowKey,
+.partLinks,
+.partLinks a,
+.verdict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.flowKey,
+.partLinks,
+.verdict,
+.runner .agentBrief {
+  font-size: 13px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.flowKey,
+.partLinks {
+  font-size: 12px;
+  color: var(--muted);
+}
+.flowKey span:nth-child(2) {
+  color: #965714;
+}
+.flowKey span:last-child {
+  margin-left: auto;
+}
+.verdict strong {
+  font-size: 12px;
+  color: #137259;
+}
+.verdict span {
+  color: #415168;
+}
+.verdict.returned strong {
+  color: #9e5111;
+}
+.verdict button {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  line-height: 1.55;
+  background: #fff6e9;
+  color: #79491e;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.verdict button:hover {
+  background: #ffedcf;
+}
+.partLinks a {
+  color: var(--indigo-11);
+  text-decoration: none;
+  gap: 5px;
+  min-height: 25px;
+}
+.partLinks a:hover {
+  text-decoration: underline;
+}
+.logEntry.rework b {
+  color: #ffd197;
+}
+.logEntry.review b {
+  color: #88dbc5;
+}
+.agentBrief p {
+  padding-top: 4px;
+}
+@media (max-width: 520px) {
+  .flowKey {
+    gap: 5px 8px;
+    padding: 9px 8px;
+    font-size: 11px;
+  }
+}
+.verdict button b {
+  white-space: nowrap;
+}
+.agentBrief small {
+  display: block;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,365 @@
+"""Credential-free Docker transport. The host accepts no URL, command or mount from a job."""
+
+import asyncio
+import base64
+import json
+import re
+from contextlib import suppress
+from uuid import uuid4
+
+import httpx
+
+from .checks import check_project
+from .config import settings
+from .environments import Environment
+from .fixture import response_events
+from .snapshots import RunError, b64, load_skills, source, validate_files
+
+IMAGE = "agentstudio-sandbox:0.180.0-team1"
+ENDPOINTS = {
+    "openai": "https://api.openai.com/v1/responses",
+    "deepseek": "https://api.deepseek.com/responses",
+}
+BODY_FIELDS = {
+    "model",
+    "instructions",
+    "input",
+    "tools",
+    "tool_choice",
+    "parallel_tool_calls",
+    "reasoning",
+    "text",
+    "max_output_tokens",
+    "include",
+    "temperature",
+    "top_p",
+    "truncation",
+}
+
+
+async def model_chunks(vendor, model, request, key, number):
+    if number > 40:
+        raise RunError("单次运行最多发起 40 次请求")
+    if vendor == "fixture":
+        for part in response_events(number, request, model):
+            yield part
+        return
+    if vendor not in ENDPOINTS or not key or request.get("model") != model:
+        raise RunError("请求的供应商或模型未获授权")
+    body = {k: v for k, v in request.items() if k in BODY_FIELDS}
+    body.update(stream=True, store=False)
+    # No hosted tools, remote MCP or network destinations delegated by the sandbox.
+    body["tools"] = [
+        t
+        for t in body.get("tools", [])
+        if t.get("type") in ("function", "custom", "namespace")
+    ]
+    try:
+        async with (
+            httpx.AsyncClient(
+                trust_env=False, timeout=90, follow_redirects=False
+            ) as client,
+            client.stream(
+                "POST",
+                ENDPOINTS[vendor],
+                json=body,
+                headers={
+                    "Authorization": "Bearer " + key,
+                    "Accept": "text/event-stream",
+                },
+            ) as response,
+        ):
+            if response.status_code != 200:
+                raise RunError(
+                    f"模型请求失败（HTTP {response.status_code}），请核对密钥、模型和调用权限"
+                )
+            async for chunk in response.aiter_bytes():
+                yield chunk
+    except httpx.HTTPError as exc:
+        raise RunError("模型连接异常或超时") from exc
+
+
+def host_cli():
+    # All remote shell arguments must be server-owned constants or restricted identifiers.
+    target = settings.studio_ssh
+    if not target:
+        return []
+    if not re.fullmatch(
+        r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*", target
+    ):
+        raise RunError("执行主机配置无效")
+    return [
+        "ssh",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        target,
+    ]
+
+
+async def stop_container(name):
+    proc = await asyncio.create_subprocess_exec(
+        *host_cli(),
+        *(
+            ["python3", "agentstudio/rootless.py", "stop"]
+            if settings.studio_runtime == "rootless"
+            else ["docker", "rm", "-f"]
+        ),
+        name,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=12)
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+
+
+class Sandbox:
+    def __init__(self, run_id, emit, environment=None):
+        self.environment = environment
+        self.run_id = run_id
+        self.emit = emit
+
+    async def prepare(self, files):
+        if self.environment:
+            return await self.environment.resolve(files, host_cli())
+        return None
+
+    async def run(self, job, vendor="", key=""):
+        if (
+            settings.studio_runtime not in ("", "runsc", "rootless")
+            or (settings.studio_runtime == "rootless" and not settings.studio_ssh)
+            or not str(self.run_id).isdecimal()
+        ):
+            raise RunError("运行时配置无效")
+        layer = (
+            await self.prepare(job["files"])
+            if job["kind"] in ("run", "project-check")
+            and job.get("tool") not in ("compile", "ruff", "syntax", "manifest")
+            else None
+        )
+        if layer:
+            job = {**job, "layer": {"node": layer["node"], "python": layer["python"]}}
+        name = "agentstudio-" + uuid4().hex
+        command = (
+            [
+                "python3",
+                "agentstudio/rootless.py",
+                "run",
+                name,
+                *([layer["key"]] if layer else []),
+            ]
+            if settings.studio_runtime == "rootless"
+            else [
+                "docker",
+                "run",
+                "--rm",
+                *(["--runtime=runsc"] if settings.studio_runtime == "runsc" else []),
+                "-i",
+                "--name",
+                name,
+                "--pull=never",
+                "--label",
+                f"agentstudio.run={self.run_id}",
+                "--network=none",
+                "--read-only",
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges",
+                "--user",
+                "1000:1000",
+                "--cpus=2",
+                "--memory=1g",
+                "--memory-swap=1g",
+                "--pids-limit=160",
+                "--tmpfs",
+                "/work:rw,nosuid,nodev,uid=1000,gid=1000,size="
+                + ("450m" if layer else "192m"),
+                *(
+                    [
+                        "--mount",
+                        "type=bind,source="
+                        + layer["path"]
+                        + ",target=/opt/environment,readonly",
+                    ]
+                    if layer
+                    else []
+                ),
+                "--tmpfs",
+                "/tmp:rw,nosuid,nodev,uid=1000,gid=1000,size=128m",
+                "--log-driver=none",
+                IMAGE,
+            ]
+        )
+        process = await asyncio.create_subprocess_exec(
+            *host_cli(),
+            *command,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=20 * 1024 * 1024,
+        )
+
+        async def write(data):
+            process.stdin.write(json.dumps(data, ensure_ascii=False).encode() + b"\n")
+            await process.stdin.drain()
+
+        async def relay(request_id, body, number):
+            async for chunk in model_chunks(vendor, job["model"], body, key, number):
+                await write({"kind": "chunk", "id": request_id, "data": b64(chunk)})
+            await write({"kind": "chunk", "id": request_id, "done": True})
+
+        # Drain tool and token notifications even while an upstream SSE response is open.
+        outgoing = None
+        reading = None
+        turn = None
+        calls = 0
+        total = 0
+        try:
+            await write(job)
+            while True:
+                reading = asyncio.create_task(process.stdout.readline())
+                if outgoing:
+                    await asyncio.wait(
+                        {reading, outgoing}, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if outgoing.done():
+                        outgoing.result()
+                        outgoing = None
+                raw = await reading
+                if not raw:
+                    break
+                total += len(raw)
+                if total > 96 * 1024 * 1024:
+                    raise RunError("沙箱输出超过上限")
+                msg = json.loads(raw)
+                kind = msg["kind"]
+                if kind == "model" and job["kind"] == "run":
+                    calls += 1
+                    body = json.loads(base64.b64decode(msg["body"], validate=True))
+                    self.emit(
+                        "status",
+                        f"第 {calls} 轮 · "
+                        + ("离线模拟模型响应" if vendor == "fixture" else job["model"]),
+                    )
+                    if outgoing:
+                        raise RunError("不支持并行模型请求")
+                    outgoing = asyncio.create_task(relay(msg["id"], body, calls))
+                elif kind == "started":
+                    turn = {"thread": msg["thread"], "turn": msg["turn"]}
+                elif (
+                    kind
+                    == {
+                        "run": "snapshot",
+                        "diff": "diff",
+                        "apply": "applied",
+                        "check": "check",
+                        "project-check": "checked",
+                        "merge": "merge",
+                    }[job["kind"]]
+                ):
+                    return msg
+                elif kind == "error":
+                    raise RunError(
+                        "Codex / Docker 执行中断：" + str(msg["message"])[:380]
+                    )
+                elif kind in (
+                    "status",
+                    "skill",
+                    "command",
+                    "output",
+                    "edit",
+                    "exit",
+                    "text",
+                    "warning",
+                    "usage",
+                ):
+                    self.emit(kind, str(msg["message"])[:8192])
+            if settings.studio_ssh:
+                raise RunError("远程沙箱未返回结果，请检查虚拟机、SSH 和隔离运行时")
+            raise RunError("沙箱提前退出，请检查 Docker、镜像与资源限制")
+        except asyncio.CancelledError:
+            if turn:
+                with suppress(OSError, TimeoutError):
+                    await asyncio.wait_for(write({"kind": "interrupt", **turn}), 0.5)
+            raise
+        finally:
+            tasks = [t for t in (reading, outgoing) if t]
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            process.stdin.close()
+            try:
+                await asyncio.wait_for(process.communicate(), timeout=2)
+            except (TimeoutError, OSError):
+                await stop_container(name)
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+
+
+async def execute(
+    run_id, vendor, model, prompt, repo, skills, key, emit, report=None, scope=None
+):
+    report = report if report is not None else {}
+    box = Sandbox(
+        run_id, emit, Environment(scope or [run_id], report, emit) if repo else None
+    )
+    emit("status", "准备只读输入与技能包")
+    files = await source(repo)
+    bundle = load_skills(skills)
+    if not repo:
+        baseline = await box.run({"kind": "check", "files": files})
+        if baseline["passed"]:
+            raise RunError("样例基线应当未通过测试")
+        emit("test", "基线测试未通过，已复现分页错误")
+    emit("status", f"启动断网沙箱 · {len(files)} 个文件 · {len(skills)} 项技能")
+    result = await box.run(
+        {
+            "kind": "run",
+            "files": files,
+            "skills": bundle,
+            "names": list(skills),
+            "prompt": prompt,
+            "model": model,
+        },
+        vendor,
+        key,
+    )
+    after = validate_files(result["files"])
+    return await finalize(box, files, after, repo, emit, report)
+
+
+async def compare(box, files, after):
+    changes = await box.run({"kind": "diff", "before": files, "after": after})
+    if len(changes["diff"].encode()) > 2 * 1024 * 1024:
+        raise RunError("补丁超过 2 MiB")
+    return changes
+
+
+async def finalize(box, files, after, repo, emit, report=None):
+    emit("status", "在新容器中从原始快照重建 Git 索引")
+    changes = await compare(box, files, after)
+    emit("diff", f"共变更 {len(changes['paths'])} 个文件")
+    checked = None
+    if not repo:
+        try:
+            check = await box.run({"kind": "check", "files": after})
+            checked = check["passed"]
+        except RunError:
+            checked = False
+        emit("test", "订单分页回归测试通过" if checked else "回归测试失败，请检查补丁")
+    else:
+        checked = await check_project(
+            box, files, after, report if report is not None else {}, emit
+        )
+    return changes["diff"], changes["paths"], checked

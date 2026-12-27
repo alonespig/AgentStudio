@@ -1,0 +1,41 @@
+# Private documentation
+docs/
+*.md
+*.mdx
+*.rst
+*.pdf
+*.doc
+*.docx
+*.pptx
+*.drawio
+
+# Local settings, keys and data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+*.db*
+*.sqlite*
+.local/
+.codex/
+.idea/
+.vscode/
+.secrets/
+data/
+
+# Tooling and builds
+node_modules/
+dist/
+*.tsbuildinfo
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage/
+playwright-report/
+test-results/
+.DS_Store

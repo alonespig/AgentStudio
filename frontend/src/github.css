@@ -1,0 +1,148 @@
+.githubAccess,
+.projectHeading,
+.projectActions,
+.approvalLine,
+.issueSearch,
+.issuePager,
+.branchLine {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.projectActions h1,
+.projectHeading h1,
+.approvalLine strong {
+  margin-right: auto;
+}
+.projectHeading {
+  margin: 16px 0 26px;
+}
+.runner .projectHeading h1 {
+  margin: 0 auto 0 0;
+}
+.githubAccess .rt-Button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.issueSearch {
+  margin: 18px 0 12px;
+  flex-direction: row;
+}
+.issueSearch .rt-TextFieldRoot {
+  flex: 1;
+  min-width: 120px;
+}
+.issuePager {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.issuePager .rt-Button:last-child {
+  margin-left: auto;
+}
+.issueList {
+  max-height: 42vh;
+  overflow: auto;
+  min-height: 54px;
+  border-block: 1px solid var(--line);
+  padding-block: 6px;
+}
+.issueList button {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  color: var(--ink);
+  text-align: left;
+  padding: 12px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font-size: 14px;
+}
+.issueList button:hover,
+.issueList button:focus-visible {
+  background: var(--indigo-2);
+}
+.issueList button strong {
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--indigo-11);
+}
+.issueList button span,
+.approvalBox,
+.issueRef,
+.branchLine {
+  overflow-wrap: anywhere;
+}
+.issueList small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.issueRef {
+  color: var(--indigo-11);
+  display: block;
+  font-size: 13px;
+  margin-bottom: 6px;
+  line-height: 1.5;
+}
+.importedIssue,
+.approvalBox {
+  border: 1px solid var(--line);
+  background: #f8faff;
+  border-radius: 10px;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.approvalBox {
+  margin: 14px 0;
+  font-size: 14px;
+}
+.approvalLine {
+  justify-content: flex-end;
+}
+.approvalLine span {
+  font-weight: 500;
+  color: var(--indigo-11);
+}
+.approvalBox > .rt-Button,
+.importedIssue > .rt-Button {
+  justify-self: start;
+  margin: 0;
+}
+.runner .approvalHint {
+  margin: 12px 0;
+}
+.approvalNote {
+  white-space: pre-wrap;
+}
+.branchLine {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  display: block;
+}
+.branchLine svg {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+@media (max-width: 640px) {
+  .projectActions h1 {
+    width: 100%;
+  }
+  .projectActions {
+    gap: 9px;
+  }
+  .projectActions > .rt-Button {
+    padding-inline: 10px;
+  }
+  .approvalLine {
+    gap: 9px;
+  }
+  .githubAccess {
+    flex-wrap: wrap;
+  }
+}
