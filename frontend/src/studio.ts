@@ -18,6 +18,7 @@ export type Task = {
   task: string;
   depends_on: number[];
   slot: number;
+  auto?: boolean;
   analysis: boolean;
   review: boolean;
   slug: string;

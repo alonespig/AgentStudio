@@ -65,6 +65,8 @@ export type Team = {
   host?: string;
   runtime?: string;
   dialogue?: boolean;
+  smart?: boolean;
+  routes?: Record<string, { model: string; reason: string }>;
   messages?: {
     sender: string;
     target: string;

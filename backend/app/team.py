@@ -13,6 +13,7 @@ from .environments import Environment
 from .forge import digest
 from .peers import Peers
 from .review import MAX_REWORK, inspect_candidate
+from .routing import route
 from .sandbox import Sandbox, compare, finalize
 from .snapshots import RunError, load_skills, source, validate_files
 
@@ -36,6 +37,7 @@ class Task(BaseModel):
     slot: int | None = Field(default=None, ge=1)
     review: bool = False
     analysis: bool = False
+    auto: bool = False
     slug: str = Field(default="", pattern="^[a-zA-Z0-9_-]{0,50}$")
     skills: list[str] = Field(default_factory=list, max_length=10)
     paths: list[str] = Field(default_factory=list, max_length=20)
@@ -336,6 +338,18 @@ async def collaborate(run, keys, emit, patches):
         leader["status"] = "failed"
         raise
     done(leader)
+    if workspace:
+        team["routes"] = {}
+        for i, t in tasks.items():
+            pinned = bool(team.get("manual")) and not t.auto
+            reason = route(t, pool, team.get("smart", False), pinned)
+            if not pinned and team.get("smart"):
+                t.auto = True
+            selected = pool[t.slot - 1]
+            if selected.get("readonly") and not (t.analysis or t.review):
+                raise RunError("只读角色不能承担开发任务")
+            team["routes"][f"A{i}"] = {"model": selected["model"], "reason": reason}
+            emit("status", f"{selected['model']} · {reason}", f"A{i}")
     if workspace and run.session["mode"] == "plan":
         run.session["plan"] = [t.model_dump() for t in tasks.values()]
         run.session["answer"] = "计划已生成。可调整分工，确认后执行。"

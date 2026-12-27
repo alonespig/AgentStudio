@@ -34,6 +34,7 @@ class Turn(BaseModel):
     prompt: str = Field(default="", max_length=6000)
     share: bool = False
     dialogue: bool = True
+    smart: bool = False
     issue: IssueRef | None = None
 
 
@@ -128,6 +129,7 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
                 "limit": settings.studio_team_limit,
                 "phase": "queued",
                 "dialogue": form.dialogue,
+                "smart": form.smart,
             }
             if form.tasks:
                 raw = {"tasks": [t.model_dump() for t in form.tasks]}

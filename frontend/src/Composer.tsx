@@ -32,6 +32,7 @@ function blank(): Task {
     title: "",
     task: "",
     slot: 1,
+    auto: true,
     analysis: false,
     review: false,
     slug: "",
@@ -109,9 +110,15 @@ function TaskList({
             <div className="tools wrap">
               <select
                 aria-label="子任务 Agent"
-                value={t.slot}
-                onChange={(e) => update({ slot: +e.target.value })}
+                value={t.auto ? 0 : t.slot}
+                onChange={(e) =>
+                  update({
+                    auto: e.target.value === "0",
+                    slot: +e.target.value || 1,
+                  })
+                }
               >
+                <option value="0">自动分配</option>
                 {pool.map((k, n) => (
                   <option key={n} value={n + 1}>
                     {k}
@@ -221,7 +228,12 @@ export function Composer({
           v === head.replace(/-pro$/, "-flash"),
       )
     : undefined;
-  const pool = members.length ? members : [flash || head];
+  const [smart, route] = useState(true);
+  const pool = members.length
+    ? members
+    : smart && flash
+      ? [flash, head]
+      : [flash || head];
   const [mode, change] = useState("solo"),
     [prompt, type] = useState(""),
     [shared, allow] = useState(false),
@@ -260,6 +272,8 @@ export function Composer({
         t.session.plan || (t.team as { manual?: Task[] } | null)?.manual || [],
       );
       pick(agentKey(t.session.lead));
+      route(t.team?.smart ?? true);
+      discuss(t.team?.dialogue ?? true);
       assign(t.team?.pool.map(agentKey) || []);
       select(t.session.skills);
       configure(!!t.team);
@@ -315,6 +329,7 @@ export function Composer({
         skills: selected,
         share: shared,
         dialogue,
+        smart,
         prompt: check ? "" : text,
         issue: issue && { number: issue.number, version: issue.version },
       });
@@ -397,6 +412,14 @@ export function Composer({
             <>
               <div className="tools wrap">
                 <strong>执行成员</strong>
+                <label title="仅使用已选的原始模型。复杂或高风险任务交给 Pro，常规开发交给 Flash，固定角色与手动指定优先">
+                  <input
+                    type="checkbox"
+                    checked={smart}
+                    onChange={(e) => route(e.target.checked)}
+                  />
+                  智能路由
+                </label>
                 <label title="成员可以共享信息，遇到问题可在授权成员中发起一次只读求助，会消耗额外模型用量">
                   <input
                     type="checkbox"
@@ -407,7 +430,13 @@ export function Composer({
                 </label>
                 <button
                   onClick={() => {
-                    const val = JSON.stringify({ head, pool, tasks });
+                    const val = JSON.stringify({
+                      head,
+                      pool,
+                      tasks,
+                      smart,
+                      dialogue,
+                    });
                     localStorage.setItem(key, val);
                     save(val);
                     toast.success("已保存到本机当前项目");
@@ -422,6 +451,8 @@ export function Composer({
                       pick(v.head);
                       assign(v.pool);
                       set(v.tasks);
+                      route(v.smart ?? false);
+                      discuss(v.dialogue ?? true);
                       change("team");
                     }}
                   >
@@ -450,7 +481,7 @@ export function Composer({
                 </label>
               ))}
               {!members.length && (
-                <small>默认使用 {flash || head}，可同时创建多个实例。</small>
+                <small>默认使用 {pool.join("、")}，手动指定优先。</small>
               )}
               {mode === "team" ? (
                 <TaskList

@@ -265,6 +265,9 @@ function AgentDetails({
   return (
     <div className="actorInfo">
       <p>{a.task}</p>
+      {turn.team?.routes?.[a.id] && (
+        <p>模型分配 · {turn.team.routes[a.id].reason}</p>
+      )}
       <div className="tools wrap">
         <small>
           {a.vendor} / {a.executed_model || a.model}
