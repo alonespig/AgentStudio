@@ -205,7 +205,7 @@ def detail(rid: int, user: Current, db: DB):
 @router.get("/runs/{rid}/patch")
 def download(rid: int, user: Current, db: DB, agent: str | None = None):
     run = owned(db, user.id, rid)
-    if agent and agent not in (run.patches or {}):
+    if agent and (not run.team or agent not in (run.patches or {})):
         raise HTTPException(404, "子任务补丁不存在")
     patch = run.patches[agent] if agent else run.diff
     if not patch:
@@ -305,4 +305,22 @@ def events(rid: int, request: Request, user: Current, db: DB, after: int = 0):
         stream(cursor),
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/runs/{rid}/preview/{width}")
+def screenshot(rid: int, width: int, user: Current, db: DB):
+    import base64
+
+    run = owned(db, user.id, rid)
+    if (
+        width not in (1280, 390)
+        or not (run.session or {}).get("preview")
+        or str(width) not in (run.patches or {})
+    ):
+        raise HTTPException(404, "截图不存在")
+    return Response(
+        base64.b64decode(run.patches[str(width)]),
+        media_type="image/jpeg",
+        headers={"X-Content-Type-Options": "nosniff"},
     )

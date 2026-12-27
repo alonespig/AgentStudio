@@ -69,7 +69,10 @@ def credentials(run):
             raise RunError("账号不可用")
         if run.vendor == "fixture":
             return {"fixture": ""}
-        if getattr(run, "room_id", None) and run.session["mode"] == "check":
+        if getattr(run, "room_id", None) and run.session["mode"] in (
+            "check",
+            "preview",
+        ):
             return {}
         result = {}
         choices = [

@@ -25,7 +25,8 @@ class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     head: str
     branch: str
-    mode: Literal["solo", "plan", "team", "check", "ask"] = "solo"
+    mode: Literal["solo", "plan", "team", "check", "ask", "preview"] = "solo"
+    folder: str = Field(default=".", max_length=320)
     leader: str = Field(default="", max_length=200)
     members: list[str] = Field(default_factory=list, max_length=6)
     tasks: list[Task] = Field(default_factory=list, max_length=6)
@@ -80,7 +81,11 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
     prompt = form.prompt.strip()
     if issue:
         prompt = f"GitHub Issue #{issue['number']} · {issue['title']}\n" + prompt
-    if mode == "check":
+    if mode == "preview":
+        lead = {"vendor": "local", "model": "Chromium"}
+        prompt = "预览页面 · " + form.folder
+        selected = []
+    elif mode == "check":
         lead = (
             resolve(db, uid, {a["name"]: a for a in agents(user, db)}, form.leader)
             if form.leader
@@ -115,6 +120,7 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
                 team["manual"] = [t.model_dump() for t in tasks]
     session = {
         "mode": mode,
+        "folder": form.folder,
         "branch": form.branch,
         "head": form.head,
         "lead": lead,
@@ -143,7 +149,7 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
     )
     db.add(run)
     db.flush()
-    if mode != "check" and room.title == "新对话":
+    if mode not in ("check", "preview") and room.title == "新对话":
         room.title = prompt.splitlines()[0][:45]
     room.updated = now()
     db.add(RunEvent(run_id=run.id, kind="status", message="已入队 · " + branch["name"]))
@@ -161,7 +167,11 @@ def steer(rid: int, form: Directive, user: Current, db: DB):
     from .runs import owned
 
     run = owned(db, user.id, rid, lock=True)
-    if run.status != "running" or not run.room_id or run.session["mode"] == "check":
+    if (
+        run.status != "running"
+        or not run.room_id
+        or run.session["mode"] in ("check", "preview")
+    ):
         raise HTTPException(409, "当前任务未在执行，请发起下一轮")
     if not form.message.strip() or "\0" in form.message:
         raise HTTPException(422, "请输入补充指令")

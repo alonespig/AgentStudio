@@ -495,6 +495,13 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
         monkeypatch.setattr(mod, "Session", session)
 
     async def run(box, job, *args):
+        if job["kind"] == "preview":
+            return {
+                "pages": [
+                    {"image": b64(b"\xff\xd8\xfftest"), "overflow": False}
+                    for _ in range(2)
+                ]
+            }
         if job["kind"] == "diff":
             return {"diff": "patch", "paths": ["foo.py"]}
         if job["kind"] == "run":
@@ -540,3 +547,9 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
     branches = client.get(url).json()["branches"]
     assert len(branches) == 2 and branches[1]["state"] == "open"
     assert turn("check")["session"]["publish_head"] == branches[0]["head"]
+    preview = turn("preview")
+    assert preview["status"] == "succeeded"
+    assert (
+        client.get(f"/api/runs/{preview['id']}/preview/390").headers["content-type"]
+        == "image/jpeg"
+    )

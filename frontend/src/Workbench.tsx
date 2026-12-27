@@ -184,6 +184,9 @@ function Message({
             查看分工
           </button>
         )}
+        {t.session?.preview && (
+          <button onClick={() => inspect("检查")}>查看截图</button>
+        )}
         {!!t.paths.length && (
           <button onClick={() => inspect("检查")}>
             {t.paths.length} 个文件改动
@@ -316,6 +319,25 @@ function Inspector({
         </>
       ) : (
         <>
+          {r.session?.preview?.map((p) => (
+            <div key={p.width}>
+              <h3>
+                {p.width}px ·{" "}
+                {p.findings.join("，") || "未发现空白页、横向溢出或脚本错误"}
+              </h3>
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={"/api/runs/" + id + "/preview/" + p.width}
+              >
+                <img
+                  style={{ maxWidth: "100%" }}
+                  alt={p.width + " 像素页面截图"}
+                  src={"/api/runs/" + id + "/preview/" + p.width}
+                />
+              </a>
+            </div>
+          ))}
           {r.checks?.state && <LocalChecks report={r.checks} />}
           {r.diff ? <Patch value={r.diff} /> : <p>当前没有可展示的补丁。</p>}
           {r.repository && (r.session?.publish_head || r.repair) ? (

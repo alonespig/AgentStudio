@@ -236,7 +236,7 @@ export function Composer({
       change(
         t.session.plan
           ? "team"
-          : t.session.mode === "check"
+          : ["check", "preview"].includes(t.session.mode)
             ? "solo"
             : t.session.mode,
       );
@@ -310,6 +310,37 @@ export function Composer({
       }
       reload(t);
       if (check || multi) setPanel(check ? "检查" : "协作");
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  }
+  const folders = Array.from(
+    new Set(
+      room.files
+        .filter((s) => /(^|\/)(index\.html|package\.json)$/.test(s))
+        .map((s) => (s.includes("/") ? s.slice(0, s.lastIndexOf("/")) : ".")),
+    ),
+  );
+  async function preview() {
+    if (busy || live || document.querySelector("[data-unsaved=true]"))
+      return toast.error("请先完成当前操作并保存文件");
+    const folder =
+      folders.length === 1
+        ? folders[0]
+        : window.prompt("预览目录，可选 " + folders.join("、"), folders[0]);
+    if (!folder) return;
+    wait(true);
+    try {
+      const t = await api<Turn>("/rooms/" + room.id + "/turns", {
+        branch: branch.name,
+        head: branch.head,
+        mode: "preview",
+        folder,
+      });
+      reload(t);
+      setPanel("检查");
     } catch (e) {
       fail(e);
     } finally {
@@ -488,28 +519,30 @@ export function Composer({
               }}
             />
           </label>
-          {live && live.session?.mode !== "check" && (
-            <>
-              {live.team && (
-                <select
-                  aria-label="指令接收者"
-                  value={actor}
-                  onChange={(e) => direct(e.target.value)}
+          {live &&
+            live.session &&
+            !["check", "preview"].includes(live.session.mode) && (
+              <>
+                {live.team && (
+                  <select
+                    aria-label="指令接收者"
+                    value={actor}
+                    onChange={(e) => direct(e.target.value)}
+                  >
+                    <option value="all">全队</option>
+                    {live.team.agents.map((a) => (
+                      <option key={a.id}>{a.id}</option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  disabled={busy || !prompt.trim() || live.status !== "running"}
+                  onClick={() => submit()}
                 >
-                  <option value="all">全队</option>
-                  {live.team.agents.map((a) => (
-                    <option key={a.id}>{a.id}</option>
-                  ))}
-                </select>
-              )}
-              <button
-                disabled={busy || !prompt.trim() || live.status !== "running"}
-                onClick={() => submit()}
-              >
-                补充指令
-              </button>
-            </>
-          )}
+                  补充指令
+                </button>
+              </>
+            )}
           {live ? (
             <button
               className="send"
@@ -560,6 +593,11 @@ export function Composer({
               type(i.title);
             }}
           />
+        )}
+        {!!folders.length && (
+          <button disabled={!!live || busy} onClick={preview}>
+            预览
+          </button>
         )}
         <button disabled={!!live || busy} onClick={() => submit(true)}>
           <Play size={13} />

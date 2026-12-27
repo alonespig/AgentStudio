@@ -154,7 +154,7 @@ class Sandbox:
             raise RunError("运行时配置无效")
         layer = (
             await self.prepare(job["files"])
-            if job["kind"] in ("run", "project-check")
+            if job["kind"] in ("run", "project-check", "preview")
             and job.get("tool") not in ("compile", "ruff", "syntax", "manifest")
             else None
         )
@@ -283,6 +283,7 @@ class Sandbox:
                         "apply": "applied",
                         "check": "check",
                         "project-check": "checked",
+                        "preview": "preview",
                         "merge": "merge",
                     }[job["kind"]]
                 ):

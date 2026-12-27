@@ -50,6 +50,7 @@ export type Turn = Run & {
     lead: Agent;
     usage?: Usage[];
     publish_head?: string;
+    preview?: { width: number; findings: string[] }[];
   };
   team: (NonNullable<Run["team"]> & { pool: Agent[] }) | null;
 };

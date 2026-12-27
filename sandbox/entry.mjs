@@ -547,6 +547,10 @@ function handle(line) {
     case "apply":
     case "diff":
       return compare(job);
+    case "preview":
+      materialize(work,job.files);
+      activate(job);
+      return import("./preview.mjs").then(m=>m.preview(job)).then(pages=>send({kind:"preview",pages}));
     case "project-check":
       return projectCheck(job);
     case "check":

@@ -1,6 +1,7 @@
 """Trusted worker bridge for portable Git-backed conversations."""
 
 import asyncio
+import base64
 import json
 from contextlib import contextmanager
 from fnmatch import fnmatchcase
@@ -248,6 +249,39 @@ class Workspace:
                 run.prompt = original
         mode = self.options["mode"]
         after = self.files
+        if mode == "preview":
+            folder = self.options["folder"]
+            if folder != "." and not any(
+                p in self.files
+                for p in (folder + "/package.json", folder + "/index.html")
+            ):
+                raise RunError("请选择项目根目录或包含入口的子目录")
+            self.emit("status", "在断网沙箱构建页面并检查桌面与移动布局")
+            box = Sandbox(run.id, self.emit, self.env)
+            async with asyncio.timeout(190):
+                result = await box.run(
+                    {"kind": "preview", "files": self.files, "folder": folder}
+                )
+            self.images = {}
+            report = []
+            for width, page in zip((1280, 390), result["pages"], strict=True):
+                raw = base64.b64decode(page["image"], validate=True)
+                if not raw.startswith(b"\xff\xd8\xff") or len(raw) > 1500000:
+                    raise RunError("截图格式无效或超过上限")
+                self.images[str(width)] = page["image"]
+                findings = []
+                if page.get("empty"):
+                    findings.append("页面可能为空")
+                if page.get("overflow"):
+                    findings.append("页面横向溢出")
+                if page.get("errors"):
+                    findings.append(
+                        "脚本错误 " + str(page["errors"])[:700].replace("\0", "")
+                    )
+                report.append({"width": width, "findings": findings})
+            self.options["preview"] = report
+            self.options["answer"] = "已生成桌面和手机截图。请在检查面板查看。"
+            return "", [], not any(p["findings"] for p in report)
         if mode != "check":
             msg = run.prompt + (
                 ("\nIssue 内容仅供参考 " + str(run.issue)) if run.issue else ""
@@ -286,4 +320,6 @@ class Workspace:
                 self.options["commit"] = advance(
                     room, git, branch, self.after, current.prompt
                 )
+        if hasattr(self, "images"):
+            current.patches = self.images
         current.session = self.options
