@@ -87,6 +87,19 @@ class Provider(Base):
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Asset(Base):
+    __tablename__ = "assets"
+    __table_args__ = (UniqueConstraint("owner_id", "kind", "name", "revision"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str]
+    name: Mapped[str]
+    revision: Mapped[str]
+    data: Mapped[dict] = mapped_column(JSON)
+    payload: Mapped[dict | None] = mapped_column(JSON, deferred=True)
+    active: Mapped[bool] = mapped_column(default=True)
+
+
 class Room(Base):
     __tablename__ = "rooms"
     id: Mapped[int] = mapped_column(primary_key=True)

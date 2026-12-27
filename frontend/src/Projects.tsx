@@ -16,9 +16,6 @@ import {
   Folder,
   Plus,
   Pencil,
-  PenTool,
-  Paintbrush,
-  PanelsTopLeft,
   Search,
   Play,
 } from "lucide-react";
@@ -28,7 +25,7 @@ import { GithubAccess, RepositoryFields, useGithubRepos } from "./GitHub";
 import { RunStudio } from "./RunStudio";
 import { Modal, useRows } from "./shared";
 
-export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
+export function Projects() {
   const { items, setItems, state } = useRows<Project>("/projects");
   const skills = useRows<Skill>("/skills");
   const [current, open] = useState<Project>();
@@ -78,52 +75,9 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
     search("");
     toast.success(importing ? "已从 GitHub 导入项目" : "项目已保存");
   }
-  const empty = <p>服务端未发现已批准的前端 Skills。请检查 SKILLS_DIR。</p>;
+  const empty = <p>先在技能库里安装所需技能。</p>;
   if (current)
     return <RunStudio project={current} back={() => open(undefined)} />;
-  if (skillsOnly)
-    return (
-      <>
-        <h1>技能库</h1>
-        <p>本机已安装的前端 Skills。在项目设置里选择需要的技能。</p>
-        {skills.state ||
-          (!skills.items.length ? (
-            empty
-          ) : (
-            <div className="sheet">
-              {skills.items.map((s, i) => {
-                const Icon = [PenTool, Paintbrush, PanelsTopLeft][i] || PenTool;
-                return (
-                  <section key={s.id}>
-                    <div className="line">
-                      <div className="tile">
-                        <Icon size={20} />
-                      </div>
-                      <div className="grow">
-                        <strong>{s.title}</strong>
-                        <p>{s.description}</p>
-                      </div>
-                      <Badge variant="soft">
-                        {items.filter((p) => p.skills.includes(s.id)).length}{" "}
-                        个项目
-                      </Badge>
-                    </div>
-                    <details>
-                      <summary>查看版本和关联项目</summary>
-                      <p>SKILL.md · {s.revision}</p>
-                      {items
-                        .filter((p) => p.skills.includes(s.id))
-                        .map((p) => (
-                          <Badge key={p.id}>{p.name}</Badge>
-                        ))}
-                    </details>
-                  </section>
-                );
-              })}
-            </div>
-          ))}
-      </>
-    );
   return (
     <>
       <header className="projectActions">
@@ -279,7 +233,7 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
           close={() => setEdit(undefined)}
         >
           <fieldset>
-            <legend>前端技能</legend>
+            <legend>项目技能</legend>
             {skills.state ||
               (!skills.items.length
                 ? empty

@@ -328,7 +328,11 @@ async def execute(
         if (repo or {}).get("private")
         else await source(repo)
     )
-    bundle = load_skills(skills)
+    from .library import worker_bundle
+
+    bundle = (
+        worker_bundle(scope[0], skills) if scope and skills else load_skills(skills)
+    )
     if not repo:
         baseline = await box.run({"kind": "check", "files": files})
         if baseline["passed"]:

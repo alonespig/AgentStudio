@@ -17,7 +17,8 @@ from .config import settings
 from .db import DB, Project, Run, RunEvent, User, now
 from .fixture import DEMO_TASK
 from .forge import IssueRef, digest, resolve_issue, token
-from .integrations import available_skills, get_connection
+from .integrations import get_connection
+from .library import catalog as skill_catalog
 from .snapshots import SAMPLE_TASK
 from .team import TeamInput
 
@@ -34,7 +35,7 @@ class Submission(BaseModel):
     prompt: str = Field(default="", max_length=6000)
     share: bool = False
     sha: str | None = None
-    skills: list[str] = Field(default_factory=list, max_length=3)
+    skills: list[str] = Field(default_factory=list, max_length=10)
 
 
 class Summary(BaseModel):
@@ -108,7 +109,7 @@ def submit(project_id: int, form: Submission, user: Current, db: DB):
         select(Run.id).where(Run.owner_id == uid, Run.status.in_(ACTIVE)).limit(1)
     ):
         raise HTTPException(409, "已有任务正在排队或执行，请先完成或取消")
-    catalog = available_skills()
+    catalog = skill_catalog(db, uid)
     if not set(project.skills).issubset(catalog):
         raise HTTPException(409, "项目技能不可用，请更新项目设置")
     repo = None

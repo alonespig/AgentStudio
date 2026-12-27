@@ -17,11 +17,13 @@ import { toast } from "sonner";
 import { api, type User } from "./api";
 import { Brand } from "./Brand";
 import { Accounts } from "./Accounts";
+import { Library } from "./Library";
 import { Projects } from "./Projects";
 import { Providers } from "./Providers";
 
 const pages = [
   { id: "projects", name: "我的项目", icon: FolderKanban },
+  { id: "agents", name: "我的 Agent", icon: Boxes },
   { id: "skills", name: "技能库", icon: PanelsTopLeft },
   { id: "models", name: "模型连接", icon: Network },
   { id: "accounts", name: "账号管理", icon: Users, admin: true },
@@ -148,8 +150,10 @@ export function Workspace({
             <Runtime />
           ) : page.id === "models" ? (
             <Providers />
+          ) : page.id === "skills" || page.id === "agents" ? (
+            <Library agents={page.id === "agents"} />
           ) : (
-            <Projects skillsOnly={page.id === "skills"} />
+            <Projects />
           )}
         </div>
       </main>

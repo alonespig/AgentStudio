@@ -17,8 +17,9 @@ from .forge import router as forge
 from .github import import_public_repo
 from .github_app import PREFIX
 from .github_app import router as github_app
-from .integrations import available_skills
 from .integrations import router as integrations
+from .library import catalog
+from .library import router as library
 from .rooms import router as rooms
 from .runs import router as runs
 from .runtime import probe_codex
@@ -27,6 +28,7 @@ from .snapshots import RunError
 app = FastAPI(title="AgentStudio", version="0.1.0")
 app.include_router(runs, prefix="/api")
 app.include_router(rooms, prefix="/api")
+app.include_router(library, prefix="/api")
 
 
 @app.exception_handler(RunError)
@@ -84,7 +86,7 @@ def runtime(admin: Admin):
 
 class ProjectInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    skills: list[str] = Field(default_factory=list, max_length=3)
+    skills: list[str] = Field(default_factory=list, max_length=10)
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=300)
 
@@ -109,14 +111,14 @@ def projects(user: Current, db: DB):
 
 @app.post("/api/projects", response_model=ProjectInfo, status_code=201)
 def new_project(form: ProjectInput, user: Current, db: DB):
-    validate_skills(form.skills)
+    validate_skills(form.skills, db, user.id)
     project = Project(owner_id=user.id, **form.model_dump())
     return save_project(db, project)
 
 
 @app.post("/api/projects/import", response_model=ProjectInfo, status_code=201)
 def import_project(form: GithubImport, user: Current, db: DB):
-    validate_skills(form.skills)
+    validate_skills(form.skills, db, user.id)
     if not (user.github_key or "").startswith(PREFIX):
         raise HTTPException(409, "请先通过 GitHub App 绑定账号")
     secret = token(user)
@@ -162,8 +164,8 @@ def save_project(db, project):
     return project
 
 
-def validate_skills(ids: list[str]):
-    if len(set(ids)) != len(ids) or not set(ids).issubset(available_skills()):
+def validate_skills(ids: list[str], db, uid):
+    if len(set(ids)) != len(ids) or not set(ids).issubset(catalog(db, uid)):
         raise HTTPException(422, "技能已失效，请重新选择")
 
 
@@ -174,7 +176,7 @@ def edit_project(project_id: int, form: ProjectInput, user: Current, db: DB):
     )
     if not project:
         raise HTTPException(404, "项目不存在")
-    validate_skills(form.skills)
+    validate_skills(form.skills, db, user.id)
     project.name, project.description, project.skills = (
         form.name,
         form.description,

@@ -193,7 +193,13 @@ async def collaborate(run, keys, emit, patches):
         if (run.repository or {}).get("private")
         else await source(run.repository)
     )
-    bundle = load_skills(run.skills)
+    from .library import worker_bundle
+
+    bundle = (
+        worker_bundle(run.owner_id, run.skills)
+        if getattr(run, "owner_id", None) and run.skills
+        else load_skills(run.skills)
+    )
     env = (
         Environment(
             [

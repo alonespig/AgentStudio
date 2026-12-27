@@ -49,11 +49,6 @@ def available_skills():
     return result
 
 
-@router.get("/skills")
-def skills(user: Current):
-    return list(available_skills().values())
-
-
 Vendor = Literal["openai", "deepseek"]
 ENDPOINTS = {
     "openai": "https://api.openai.com/v1/models",

@@ -35,6 +35,7 @@ def client(monkeypatch):
             "github_apps",
             "projects",
             "providers",
+            "assets",
             "rooms",
             "runs",
             "run_events",
@@ -426,3 +427,34 @@ def test_workspace(client):
     assert client.delete(url).status_code == 409
     assert client.patch(url, json={"archived": True}).status_code == 200
     assert client.delete(url).status_code == 204
+
+
+def test_personal_library(client):
+    initialize(client)
+    form = {"text": "---\nname: inspect-form\ndescription: check\n---\nReview forms"}
+    p = client.post("/api/skills", json=form).json()
+    assert p["files"] == ["SKILL.md"]
+    assert (
+        client.post("/api/skills", json={**form, "confirm": "wrong"}).status_code == 409
+    )
+    assert (
+        client.post("/api/skills", json={**form, "confirm": p["revision"]}).status_code
+        == 200
+    )
+    assert client.get("/api/skills/inspect-form/download").content.startswith(b"PK")
+    assert (
+        client.put(
+            "/api/agents",
+            json={
+                "name": "review",
+                "vendor": "openai",
+                "model": "test",
+                "skills": ["inspect-form"],
+            },
+        ).status_code
+        == 200
+    )
+    assert client.delete("/api/library/skill/inspect-form").status_code == 409
+    assert client.delete("/api/library/agent/review").status_code == 204
+    assert client.delete("/api/library/skill/inspect-form").status_code == 204
+    assert client.get("/api/skills/inspect-form/download").status_code == 404
