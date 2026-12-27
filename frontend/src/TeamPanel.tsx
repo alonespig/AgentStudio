@@ -413,7 +413,8 @@ export function TeamPanel({
               <span className="flex">
                 <strong>{a.title}</strong>
                 <small>
-                  {a.name || a.executed_model || a.model}
+                  {(a.engine || turn.session?.engine) === "pi" ? "Pi" : "Codex"}{" "}
+                  · {a.name || a.executed_model || a.model}
                   {a.read_only
                     ? " · 只读"
                     : a.paths.length

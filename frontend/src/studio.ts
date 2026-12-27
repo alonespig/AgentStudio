@@ -19,6 +19,7 @@ export type Task = {
   depends_on: number[];
   slot: number;
   auto?: boolean;
+  engine?: string | null;
   analysis: boolean;
   review: boolean;
   slug: string;
@@ -54,6 +55,7 @@ export type Turn = Run & {
     source_run?: number;
     integration?: { sha: string; check: number; note: string; time: string };
     mode: string;
+    engine?: string;
     answer?: string;
     plan?: Task[];
     skills: string[];

@@ -50,6 +50,7 @@ export type Agent = {
   read_only?: boolean;
   analysis?: boolean;
   asking?: string;
+  engine?: string;
   validation?: string;
 };
 export type Review = {
@@ -66,6 +67,7 @@ export type Team = {
   runtime?: string;
   dialogue?: boolean;
   smart?: boolean;
+  member_engine?: string;
   routes?: Record<string, { model: string; reason: string }>;
   messages?: {
     sender: string;

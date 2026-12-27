@@ -227,6 +227,7 @@ class Workspace:
 
             job = {
                 "kind": "run",
+                "engine": row.get("engine") or self.options.get("engine", "codex"),
                 "files": files,
                 "skills": {
                     p: v for p, v in self.skills.items() if p.partition("/")[0] in names
@@ -252,6 +253,7 @@ class Workspace:
                 enforce(profile, row, files, result["files"])
                 result["command_failed"] = bool(exits and exits[-1] != "0")
                 row["executed_model"] = model["model"]
+                row["engine"] = job["engine"]
                 return result
             except (RunError, TimeoutError) as exc:
                 if i + 1 == len(models):

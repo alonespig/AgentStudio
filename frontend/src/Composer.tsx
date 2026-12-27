@@ -125,6 +125,15 @@ function TaskList({
                   </option>
                 ))}
               </select>
+              <select
+                aria-label="子任务引擎"
+                value={t.engine || ""}
+                onChange={(e) => update({ engine: e.target.value || null })}
+              >
+                <option value="">默认引擎</option>
+                <option value="codex">Codex</option>
+                <option value="pi">Pi</option>
+              </select>
               {!t.analysis && !t.review && (
                 <input
                   className="flex"
@@ -248,6 +257,8 @@ export function Composer({
   const [actor, direct] = useState("all");
   const [dialogue, discuss] = useState(true);
   const [remember, recall] = useState(true);
+  const [engine, useEngine] = useState("codex"),
+    [memberEngine, member] = useState("codex");
   const multi = mode === "plan" || mode === "team";
   useEffect(() => {
     const key = "compare-" + room.id;
@@ -274,6 +285,8 @@ export function Composer({
       );
       pick(agentKey(t.session.lead));
       route(t.team?.smart ?? true);
+      useEngine(t.session.engine || "codex");
+      member(t.team?.member_engine || "codex");
       discuss(t.team?.dialogue ?? true);
       assign(t.team?.pool.map(agentKey) || []);
       select(t.session.skills);
@@ -329,6 +342,8 @@ export function Composer({
             : [],
         skills: selected,
         share: shared,
+        engine,
+        member_engine: memberEngine,
         dialogue,
         remember,
         smart,
@@ -398,6 +413,30 @@ export function Composer({
             </button>
           </div>
           <div className="tools wrap">
+            <label>
+              {multi ? "主控引擎" : "执行引擎"}{" "}
+              <select
+                value={engine}
+                onChange={(e) => useEngine(e.target.value)}
+              >
+                <option value="codex">Codex App Server</option>
+                <option value="pi">Pi Agent</option>
+              </select>
+            </label>
+            {multi && (
+              <label>
+                成员引擎{" "}
+                <select
+                  value={memberEngine}
+                  onChange={(e) => member(e.target.value)}
+                >
+                  <option value="codex">Codex App Server</option>
+                  <option value="pi">Pi Agent</option>
+                </select>
+              </label>
+            )}
+          </div>
+          <div className="tools wrap">
             技能{" "}
             {skills.items.map((s) => (
               <label key={s.id}>
@@ -446,6 +485,8 @@ export function Composer({
                       tasks,
                       smart,
                       dialogue,
+                      engine,
+                      memberEngine,
                     });
                     localStorage.setItem(key, val);
                     save(val);
@@ -463,6 +504,8 @@ export function Composer({
                       set(v.tasks);
                       route(v.smart ?? false);
                       discuss(v.dialogue ?? true);
+                      useEngine(v.engine || "codex");
+                      member(v.memberEngine || "codex");
                       change("team");
                     }}
                   >

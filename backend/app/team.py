@@ -38,6 +38,7 @@ class Task(BaseModel):
     review: bool = False
     analysis: bool = False
     auto: bool = False
+    engine: Literal["codex", "pi"] | None = None
     slug: str = Field(default="", pattern="^[a-zA-Z0-9_-]{0,50}$")
     skills: list[str] = Field(default_factory=list, max_length=10)
     paths: list[str] = Field(default_factory=list, max_length=20)
@@ -367,7 +368,12 @@ async def collaborate(run, keys, emit, patches):
             read_only=t.review or t.analysis, analysis=t.analysis, attempt=0
         )
         if workspace:
-            agents[i].update(task_paths=t.paths, task_skills=t.skills)
+            agents[i].update(
+                task_paths=t.paths,
+                task_skills=t.skills,
+                engine=(t.engine if team.get("manual") else None)
+                or team.get("member_engine", "codex"),
+            )
         elif repair:
             original = next(a for a in repair["agents"] if a["id"] == f"A{i}")
             agents[i].update(

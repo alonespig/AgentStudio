@@ -17,7 +17,7 @@ import { once } from "node:events";
 
 // Bound the lifetime even if the SSH client disappears.
 setTimeout(() => process.exit(124), 640000).unref();
-let answer = "";
+let answer = "", piAgent;
 const work = "/work/repo";
 const home = "/tmp/codex";
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -464,6 +464,12 @@ async function execute(job) {
   }
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
+  if(job.engine==="pi"){
+    const {runPi}=await import("./pi/engine.mjs")
+    const answer=await runPi(job,"http://127.0.0.1:"+server.address().port+"/v1",send,agent=>{piAgent=agent})
+    send({kind:"snapshot",files:snapshot(),answer})
+    return
+  }
   writeFileSync(
     home + "/config.toml",
     `
@@ -556,12 +562,17 @@ function handle(line) {
     case "check":
       return runCheck(job);
     case "steer":
+      if(piAgent){
+        piAgent.steer({role:"user",content:job.text,timestamp:Date.now()})
+        return send({kind:"status",message:"指令已加入 Pi 队列"})
+      }
       return rpc("turn/steer",{
         threadId:job.thread,expectedTurnId:job.turn,
         input:[{type:"text",text:job.text}]
       }).then(()=>send({kind:"status",message:"已将补充指令送达当前 Agent"}))
         .catch(()=>send({kind:"warning",message:"当前回合无法接收指令，请在下一轮继续"}));
     case "interrupt":
+      if(piAgent)return piAgent.abort()
       return rpc("turn/interrupt", {
         threadId: job.thread,
         turnId: job.turn,

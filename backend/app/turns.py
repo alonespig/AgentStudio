@@ -36,6 +36,8 @@ class Turn(BaseModel):
     share: bool = False
     dialogue: bool = True
     smart: bool = False
+    engine: Literal["codex", "pi"] = "codex"
+    member_engine: Literal["codex", "pi"] = "codex"
     remember: bool = False
     issue: IssueRef | None = None
 
@@ -132,6 +134,7 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
                 "phase": "queued",
                 "dialogue": form.dialogue,
                 "smart": form.smart,
+                "member_engine": form.member_engine,
             }
             if form.tasks:
                 raw = {"tasks": [t.model_dump() for t in form.tasks]}
@@ -144,6 +147,7 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
                 team["manual"] = [t.model_dump() for t in tasks]
     session = {
         "mode": mode,
+        "engine": form.engine,
         "remember": form.remember and mode in ("ask", "team", "plan", "solo"),
         "folder": form.folder,
         "branch": form.branch,
