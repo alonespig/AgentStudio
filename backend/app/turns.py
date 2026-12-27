@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from .auth import Current
 from .config import settings
+from .costs import quote
 from .db import DB, Project, Run, RunEvent, now
 from .forge import IssueRef, read_issues, token
 from .integrations import get_connection
@@ -238,7 +239,8 @@ def metrics(user: Current, db: DB):
             "base": r.session["head"],
             "leader": r.model,
             "status": r.status,
-            "usage": r.session.get("usage", []),
+            "usage": [quote(v, r.created_at) for v in r.session.get("usage", [])],
+            "created": r.created_at,
             "verified": r.verified,
             "seconds": round((r.finished_at - r.created_at).total_seconds(), 1),
             "reviews": len((r.team or {}).get("reviews", [])),

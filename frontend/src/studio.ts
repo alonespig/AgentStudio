@@ -40,6 +40,12 @@ export type Usage = {
   cachedInputTokens: number;
   outputTokens: number;
   cost: number | null;
+  vendor: string;
+  inputTokens: number;
+  actual?: number | null;
+  basis?: string;
+  engine?: string;
+  seconds?: number;
 };
 export type Turn = Run & {
   session?: {

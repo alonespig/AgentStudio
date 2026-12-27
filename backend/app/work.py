@@ -6,6 +6,7 @@ import json
 from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from functools import lru_cache
+from time import monotonic
 
 from sqlalchemy.orm import Session
 
@@ -198,6 +199,7 @@ class Workspace:
         for i, model in enumerate(models):
             if i:
                 log("rework", "重新执行 · " + model["model"])
+            started = monotonic()
             exits = []
             usage = {}
 
@@ -270,6 +272,8 @@ class Workspace:
                     self.options["usage"].append(
                         {
                             **usage,
+                            "seconds": round(monotonic() - started, 2),
+                            "engine": job.get("engine", "codex"),
                             "actor": row["id"],
                             "model": model["model"],
                             "vendor": model["vendor"],

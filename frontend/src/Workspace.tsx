@@ -46,7 +46,7 @@ const pages = [
   { id: "agents", name: "我的 Agent", icon: Boxes },
   { id: "skills", name: "技能库", icon: PanelsTopLeft },
   { id: "models", name: "模型连接", icon: Network },
-  { id: "metrics", name: "执行对比", icon: ChartNoAxesColumn },
+  { id: "metrics", name: "成本与效率", icon: ChartNoAxesColumn },
   { id: "accounts", name: "账号管理", icon: Users, admin: true },
   { id: "runtime", name: "运行环境", icon: SquareTerminal, admin: true },
 ];

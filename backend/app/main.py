@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from .auth import Admin, Current, router
+from .costs import router as costs
 from .db import DB, GitHubApp, Project
 from .delivery import router as delivery
 from .forge import authorized_repositories, token
@@ -35,6 +36,7 @@ app.include_router(rooms, prefix="/api")
 app.include_router(library, prefix="/api")
 app.include_router(integration, prefix="/api")
 app.include_router(memory, prefix="/api")
+app.include_router(costs, prefix="/api")
 
 
 @app.exception_handler(RunError)
