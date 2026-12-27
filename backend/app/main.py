@@ -24,9 +24,11 @@ from .rooms import router as rooms
 from .runs import router as runs
 from .runtime import probe_codex
 from .snapshots import RunError
+from .turns import router as turns
 
 app = FastAPI(title="AgentStudio", version="0.1.0")
 app.include_router(runs, prefix="/api")
+app.include_router(turns, prefix="/api")
 app.include_router(rooms, prefix="/api")
 app.include_router(library, prefix="/api")
 

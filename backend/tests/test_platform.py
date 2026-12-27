@@ -458,3 +458,84 @@ def test_personal_library(client):
     assert client.delete("/api/library/agent/review").status_code == 204
     assert client.delete("/api/library/skill/inspect-form").status_code == 204
     assert client.get("/api/skills/inspect-form/download").status_code == 404
+
+
+def test_turn_worker_and_team_branches(client, monkeypatch):
+    import asyncio
+
+    from app import work, worker
+    from app.db import Provider, now
+    from app.integrations import vault
+    from app.sandbox import Sandbox
+    from app.snapshots import b64
+
+    url, _ = make_room(client)
+    gen = app.dependency_overrides[database]()
+    db = next(gen)
+    conn = db.get_bind()
+    uid = client.get("/api/auth/session").json()["user"]["id"]
+    db.add(
+        Provider(
+            owner_id=uid,
+            vendor="deepseek",
+            models=["pro"],
+            suffix="demo",
+            checked_at=now(),
+            encrypted_key=vault().encrypt(b"test").decode(),
+        )
+    )
+    db.commit()
+    gen.close()
+
+    def session(_, **kwargs):
+        return Session(conn, join_transaction_mode="create_savepoint", **kwargs)
+
+    for mod in (worker, work):
+        monkeypatch.setattr(mod, "Session", session)
+
+    async def run(box, job, *args):
+        if job["kind"] == "diff":
+            return {"diff": "patch", "paths": ["foo.py"]}
+        if job["kind"] == "run":
+            files = job["files"].copy()
+            if "最终代码审查" in job["prompt"]:
+                answer = '{"approved":true,"summary":"通过","findings":[]}'
+            else:
+                files["foo.py"] = b64(str(len(files)).encode())
+                answer = "OK"
+            return {"files": files, "answer": answer}
+        return {"code": 0, "output": "", "ms": 1}
+
+    async def prepare(*args):
+        pass
+
+    monkeypatch.setattr(Sandbox, "run", run)
+    monkeypatch.setattr(Sandbox, "prepare", prepare)
+
+    def turn(mode, **extra):
+        branch = client.get(url).json()["branches"][0]
+        form = {
+            "leader": "deepseek/pro",
+            "prompt": "测试",
+            "share": True,
+            "mode": mode,
+            "head": branch["head"],
+            "branch": branch["name"],
+            **extra,
+        }
+        r = client.post(url + "/turns", json=form)
+        assert r.status_code == 202, r.text
+        job = worker.claim()
+        asyncio.run(worker.process(job))
+        return client.get("/api/runs/" + str(job.id)).json()
+
+    assert turn("ask")["status"] == "failed"
+    assert turn("solo")["status"] == "succeeded"
+    assert client.get(url).json()["files"] == ["foo.py"]
+    team = turn("team", tasks=[{"title": "改文件", "task": "改动"}])
+    assert team["status"] == "succeeded", client.get(
+        url + "/events?rid=" + str(team["id"])
+    ).text
+    branches = client.get(url).json()["branches"]
+    assert len(branches) == 2 and branches[1]["state"] == "open"
+    assert turn("check")["session"]["publish_head"] == branches[0]["head"]

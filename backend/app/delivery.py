@@ -35,6 +35,8 @@ class Publish(Action):
 
 
 def eligible(run):
+    if getattr(run, "room_id", None) and not run.session.get("publish_head"):
+        raise HTTPException(409, "请在集成分支运行交付检查")
     if (
         run.status != "succeeded"
         or not run.paths
@@ -51,6 +53,12 @@ def eligible(run):
 
 
 def same_project(db, run):
+    if getattr(run, "room_id", None):
+        from .rooms import room_for
+
+        room = room_for(db, run.owner_id, run.room_id, True)
+        if room.archived or run.session.get("publish_head") != room.branches[0]["head"]:
+            raise HTTPException(409, "请先合并分支并对当前集成版本重新运行检查")
     original = (run.repair or {}).get("original", run.repository)
     project = db.scalar(
         select(Project).where(
@@ -161,6 +169,8 @@ def publish(rid: int, form: Publish, user: Current, db: DB):
     if state["state"] not in ("approved", "error"):
         raise HTTPException(409, "必须先通过人工审批")
     same_project(db, run)
+    if run.vendor == "local" and form.auto_repair:
+        raise HTTPException(409, "请指定 CI 返工模型，或关闭自动返工")
     if run.repair and form.login != run.repair["login"]:
         raise HTTPException(409, "请使用原 PR 的发布账号")
     if not user.github_key or user.github_login != form.login:

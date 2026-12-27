@@ -261,6 +261,8 @@ class Sandbox:
                     )
                     if outgoing:
                         raise RunError("不支持并行模型请求")
+                    if job.get("tools") is False:
+                        body.update(tools=[], tool_choice="none")
                     outgoing = asyncio.create_task(relay(msg["id"], body, calls))
                 elif kind == "started":
                     turn = {"thread": msg["thread"], "turn": msg["turn"]}
@@ -290,6 +292,7 @@ class Sandbox:
                     "text",
                     "warning",
                     "usage",
+                    "summary",
                 ):
                     self.emit(kind, str(msg["message"])[:8192])
             if settings.studio_ssh:

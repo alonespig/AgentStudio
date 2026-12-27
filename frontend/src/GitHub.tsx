@@ -710,7 +710,7 @@ export function Approval({
                   )}
                 </>
               )}
-              {(repair?.round ?? 0) < 2 && (
+              {run.vendor !== "local" && (repair?.round ?? 0) < 2 && (
                 <>
                   <label className="autoRepair">
                     <input

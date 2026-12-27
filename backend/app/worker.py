@@ -17,6 +17,7 @@ from .publisher import claim_delivery, process_delivery
 from .sandbox import execute
 from .snapshots import RunError
 from .team import collaborate, finish_team, repair_prompt
+from .work import Workspace
 
 log = logging.getLogger("worker")
 
@@ -68,11 +69,15 @@ def credentials(run):
             raise RunError("账号不可用")
         if run.vendor == "fixture":
             return {"fixture": ""}
+        if getattr(run, "room_id", None) and run.session["mode"] == "check":
+            return {}
         result = {}
-        for choice in [
-            {"vendor": run.vendor, "model": run.model},
+        choices = [
+            (getattr(run, "session", None) or {}).get("lead")
+            or {"vendor": run.vendor, "model": run.model},
             *(run.team or {}).get("pool", []),
-        ]:
+        ]
+        for choice in choices + [c["backup"] for c in choices if c.get("backup")]:
             vendor = choice["vendor"]
             conn = get_connection(db, run.owner_id, vendor)
             if not conn or not conn.checked_at or choice["model"] not in conn.models:
@@ -81,7 +86,16 @@ def credentials(run):
         return result
 
 
-def persist(rid, buffer, result=None, error=None, team=None, patches=None, checks=None):
+def persist(
+    rid,
+    buffer,
+    result=None,
+    error=None,
+    team=None,
+    patches=None,
+    checks=None,
+    workspace=None,
+):
     with Session(engine) as db, db.begin():
         run = db.get(Run, rid, with_for_update=True)
         if not run or run.status not in ("running", "cancelling"):
@@ -97,6 +111,8 @@ def persist(rid, buffer, result=None, error=None, team=None, patches=None, check
             run.status = "cancelled"
             db.add(event(run, "status", "任务已取消"))
         else:
+            if workspace:
+                workspace.finish(db, run)
             db.add_all(buffer)
             buffer.clear()
             if error:
@@ -122,6 +138,8 @@ def persist(rid, buffer, result=None, error=None, team=None, patches=None, check
                     for r in run.checks["steps"]
                 ],
             }
+        if workspace and run.room_id and run.status == "cancelled":
+            run.session = workspace.options
         run.finished_at = now()
         return False
 
@@ -153,10 +171,15 @@ async def process(run):
     result = None
     error = None
     task = None
+    workspace = None
     try:
         keys = credentials(run)
+        if getattr(run, "room_id", None):
+            workspace = Workspace(run, keys, emit)
         task = asyncio.create_task(
-            collaborate(run, keys, emit, patches)
+            workspace.execute(patches)
+            if workspace
+            else collaborate(run, keys, emit, patches)
             if run.team
             else execute(
                 run.id,
@@ -193,7 +216,10 @@ async def process(run):
             if not task.done():
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-    persist(run.id, buffer, result, error, run.team, patches, run.checks)
+    try:
+        persist(run.id, buffer, result, error, run.team, patches, run.checks, workspace)
+    except RunError as exc:
+        persist(run.id, [], None, str(exc), run.team, patches, run.checks)
 
 
 async def consume(once=False):

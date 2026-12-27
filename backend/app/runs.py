@@ -39,6 +39,8 @@ class Submission(BaseModel):
 
 
 class Summary(BaseModel):
+    room_id: int | None = None
+    session: dict | None = None
     checks: dict | None
     repair: dict | None
     issue: dict | None

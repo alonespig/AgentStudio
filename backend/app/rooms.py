@@ -65,6 +65,13 @@ def room_for(db, uid, cid, lock=False):
 def idle(db, room):
     if db.scalar(
         select(Run.id).where(
+            Run.room_id == room.id,
+            Run.delivery["state"].as_string().in_(("pending", "publishing")),
+        )
+    ):
+        raise HTTPException(409, "发布中，请稍后再试")
+    if db.scalar(
+        select(Run.id).where(
             Run.room_id == room.id, Run.status.in_(("queued", "running", "cancelling"))
         )
     ):

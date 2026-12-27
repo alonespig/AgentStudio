@@ -410,6 +410,8 @@ function receive(line) {
     if (params.turn.status !== "completed")
       return fail(params.turn.error?.message || params.turn.status);
     send({ kind: "snapshot", files: snapshot(), answer });
+  } else if (method === "item/reasoning/summaryTextDelta" || method === "item/plan/delta") {
+    send({kind:"summary",message:params.delta});
   } else if (method === "item/agentMessage/delta") {
     send({ kind: "text", message: params.delta });
   } else if (method === "item/commandExecution/outputDelta") {
@@ -440,7 +442,7 @@ function receive(line) {
   ) {
     send({
       kind: "usage",
-      message: String(params.tokenUsage.total.totalTokens),
+      message: JSON.stringify(params.tokenUsage.total),
     });
   } else if (method === "error") {
     send({ kind: "warning", message: params.error?.message || "Codex error" });

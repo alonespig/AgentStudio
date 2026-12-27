@@ -143,7 +143,9 @@ def package(form):
         raise RunError("需要包含 name 和 description 的 YAML 头")
     meta = {
         k: v.strip().strip("'\"")
-        for k, v in re.findall(r"^(name|description):[ \t]*(.+)$", parts[1], re.MULTILINE)
+        for k, v in re.findall(
+            r"^(name|description):[ \t]*(.+)$", parts[1], re.MULTILINE
+        )
     }
     name = meta.get("name", "")
     if (
@@ -257,6 +259,7 @@ class Profile(BaseModel):
     model: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,140}$")
     instructions: str = Field(default="", max_length=1600)
     readonly: bool = False
+    tools: bool = True
     skills: list[str] = Field(default_factory=list, max_length=10)
     paths: list[str] = Field(default_factory=list, max_length=20)
     timeout: int = Field(default=300, ge=30, le=600)

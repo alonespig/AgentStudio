@@ -12,6 +12,7 @@ export type Agent = {
   skills: string[];
   instructions: string;
   readonly: boolean;
+  tools: boolean;
   paths: string[];
   timeout: number;
   retries: number;
@@ -75,6 +76,7 @@ export function Library({ agents = false }: { agents?: boolean }) {
         model,
         instructions: data.get("instructions"),
         readonly: data.has("readonly"),
+        tools: data.has("tools"),
         paths: String(data.get("paths"))
           .split(",")
           .map((v) => v.trim())
@@ -308,6 +310,10 @@ export function Library({ agents = false }: { agents?: boolean }) {
           <label>
             <Checkbox name="readonly" defaultChecked={editing?.readonly} />{" "}
             仅分析和审查，不允许提交修改
+          </label>
+          <label>
+            <Checkbox name="tools" defaultChecked={editing?.tools ?? true} />{" "}
+            允许模型使用沙箱工具
           </label>
           <label>
             允许改动的路径，逗号分隔

@@ -1,0 +1,151 @@
+"""Conversation turn submission and account-scoped model resolution."""
+
+import json
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from .auth import Current
+from .config import settings
+from .db import DB, Project, Run, RunEvent, now
+from .forge import IssueRef, resolve_issue, token
+from .integrations import get_connection
+from .library import agents, catalog
+from .rooms import branch_of, idle, room_for, writable
+from .runs import ACTIVE, Summary
+from .snapshots import RunError
+from .team import Task, parse_plan
+
+router = APIRouter()
+
+
+class Turn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    head: str
+    branch: str
+    mode: Literal["solo", "plan", "team", "check", "ask"] = "solo"
+    leader: str = Field(default="", max_length=200)
+    members: list[str] = Field(default_factory=list, max_length=6)
+    tasks: list[Task] = Field(default_factory=list, max_length=6)
+    skills: list[str] | None = Field(default=None, max_length=10)
+    prompt: str = Field(default="", max_length=6000)
+    share: bool = False
+    issue: IssueRef | None = None
+
+
+def resolve(db, uid, profiles, key, fallback=False):
+    if key.startswith("@"):
+        if key[1:] not in profiles:
+            raise RunError("所选角色已不存在")
+        row = profiles[key[1:]].copy()
+    else:
+        vendor, _, model = key.partition("/")
+        row = {"vendor": vendor, "model": model}
+    conn = get_connection(db, uid, row["vendor"])
+    if not conn or not conn.checked_at or row["model"] not in conn.models:
+        raise RunError("请先验证所选模型连接")
+    if row.get("fallback") and not fallback:
+        backup = resolve(db, uid, profiles, "@" + row["fallback"], True)
+        row["backup"] = {k: backup[k] for k in ("vendor", "model", "rates")}
+    return row
+
+
+@router.post("/rooms/{cid}/turns", response_model=Summary, status_code=202)
+def submit(cid: int, form: Turn, user: Current, db: DB):
+    uid = user.id
+    issue = None
+    if form.issue:
+        original = room_for(db, uid, cid).repository
+        if not original:
+            raise RunError("会话未关联仓库")
+        secret = token(user)
+        db.rollback()
+        issue = resolve_issue(form.issue, original, secret)
+    db.refresh(user, with_for_update=True)
+    if not user.active or user.must_change_password:
+        raise HTTPException(403, "账号不可用")
+    room = room_for(db, uid, cid, True)
+    branch = branch_of(room, form.branch, form.head)
+    writable(room, branch)
+    idle(db, room)
+    if db.scalar(
+        select(Run.id).where(Run.owner_id == uid, Run.status.in_(ACTIVE)).limit(1)
+    ):
+        raise HTTPException(409, "已有任务正在执行")
+    project = db.get(Project, room.project_id)
+    mode = form.mode
+    team = None
+    prompt = form.prompt.strip()
+    if issue:
+        prompt = f"GitHub Issue #{issue['number']} · {issue['title']}\n" + prompt
+    if mode == "check":
+        lead = (
+            resolve(db, uid, {a["name"]: a for a in agents(user, db)}, form.leader)
+            if form.leader
+            else {"vendor": "local", "model": "沙箱检查"}
+        )
+        prompt = "检查当前分支并生成完整补丁"
+        selected = []
+    else:
+        if not form.share or not prompt or "\0" in prompt:
+            raise RunError("请填写需求并确认发送上下文")
+        profiles = {a["name"]: a for a in agents(user, db)}
+        lead = resolve(db, uid, profiles, form.leader)
+        selected = project.skills if form.skills is None else form.skills
+        if mode in ("team", "plan"):
+            if branch != room.branches[0]:
+                raise RunError("请在集成分支上发起协作")
+            pool = [resolve(db, uid, profiles, k) for k in form.members] or [lead]
+            team = {
+                "pool": pool,
+                "agents": [],
+                "limit": settings.studio_team_limit,
+                "phase": "queued",
+            }
+            if form.tasks:
+                raw = {"tasks": [t.model_dump() for t in form.tasks]}
+                tasks = parse_plan(json.dumps(raw), len(pool), manual=True)
+                for t in tasks:
+                    if pool[t.slot - 1].get("readonly") and not (
+                        t.analysis or t.review
+                    ):
+                        raise RunError("只读角色不能承担开发任务")
+                team["manual"] = [t.model_dump() for t in tasks]
+    session = {
+        "mode": mode,
+        "branch": form.branch,
+        "head": form.head,
+        "lead": lead,
+        "skills": selected,
+    }
+    names = set(selected)
+    for profile in [lead, *(team or {}).get("pool", [])]:
+        names.update(profile.get("skills", []))
+    for t in form.tasks:
+        names.update(t.skills)
+    available = catalog(db, uid)
+    if not names <= available.keys():
+        raise RunError("所选技能已失效")
+    run = Run(
+        owner_id=uid,
+        room_id=cid,
+        project_id=room.project_id,
+        repository=room.repository,
+        issue=issue,
+        vendor=lead["vendor"],
+        model=lead["model"],
+        prompt=prompt,
+        team=team,
+        session=session,
+        skills={k: available[k]["revision"] for k in sorted(names)},
+    )
+    db.add(run)
+    db.flush()
+    if mode != "check" and room.title == "新对话":
+        room.title = prompt.splitlines()[0][:45]
+    room.updated = now()
+    db.add(RunEvent(run_id=run.id, kind="status", message="已入队 · " + branch["name"]))
+    db.commit()
+    return run

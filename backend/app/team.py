@@ -34,6 +34,9 @@ class Task(BaseModel):
     slot: int | None = Field(default=None, ge=1)
     review: bool = False
     analysis: bool = False
+    slug: str = Field(default="", pattern="^[a-zA-Z0-9_-]{0,50}$")
+    skills: list[str] = Field(default_factory=list, max_length=10)
+    paths: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Plan(BaseModel):
@@ -41,11 +44,17 @@ class Plan(BaseModel):
     tasks: list[Task] = Field(min_length=2, max_length=6)
 
 
-def parse_plan(answer, pool_size):
+class ManualPlan(Plan):
+    tasks: list[Task] = Field(min_length=1, max_length=6)
+
+
+def parse_plan(answer, pool_size, manual=False):
     try:
         text = answer.strip()
         fenced = re.fullmatch(r"\x60{3}(?:json)?\s*(.*?)\s*\x60{3}", text, re.DOTALL)
-        plan = Plan.model_validate_json(fenced.group(1) if fenced else text)
+        plan = (ManualPlan if manual else Plan).model_validate_json(
+            fenced.group(1) if fenced else text
+        )
     except ValidationError as exc:
         raise RunError("主 Agent 未返回符合任务格式的 JSON 计划，未执行子任务") from exc
     for i, t in enumerate(plan.tasks, 1):
@@ -188,10 +197,15 @@ async def collaborate(run, keys, emit, patches):
     team.update(reviews=[], max_rework=MAX_REWORK)
     pool = team["pool"]
     demo = run.vendor == "fixture"
+    workspace = getattr(run, "workspace", None)
     root = (
-        await source(run.repository, run.owner_id)
-        if (run.repository or {}).get("private")
-        else await source(run.repository)
+        workspace.files
+        if workspace
+        else (
+            await source(run.repository, run.owner_id)
+            if (run.repository or {}).get("private")
+            else await source(run.repository)
+        )
     )
     from .library import worker_bundle
 
@@ -211,6 +225,8 @@ async def collaborate(run, keys, emit, patches):
             emit,
         )
         if run.repository
+        else workspace.env
+        if workspace
         else None
     )
     box = Sandbox(run.id, emit, env)
@@ -218,7 +234,7 @@ async def collaborate(run, keys, emit, patches):
     team["runtime"] = (
         "gVisor" if settings.studio_runtime in ("rootless", "runsc") else "Docker"
     )
-    if not run.repository:
+    if not run.repository and not workspace:
         if (await box.run({"kind": "check", "files": root}))["passed"]:
             raise RunError("样例基线应当未通过测试")
         emit("test", "已复现订单分页错误")
@@ -247,6 +263,8 @@ async def collaborate(run, keys, emit, patches):
                 emit(kind, message, actor)
 
         host = Sandbox(run.id, log, env)
+        if workspace:
+            return await workspace.invoke(row, files, prompt, log)
         result = await host.run(
             {
                 "kind": "run",
@@ -286,7 +304,9 @@ async def collaborate(run, keys, emit, patches):
     )
     start(leader)
     try:
-        if repair:
+        if team.get("manual"):
+            tasks = {i: Task(**t) for i, t in enumerate(team["manual"], 1)}
+        elif repair:
             tasks = await route_repair(repair, leader, root, invoke, pool)
             emit(
                 "rework", "复用原开发任务 " + ", ".join(f"A{i}" for i in tasks), "lead"
@@ -302,6 +322,10 @@ async def collaborate(run, keys, emit, patches):
         leader["status"] = "failed"
         raise
     done(leader)
+    if workspace and run.session["mode"] == "plan":
+        run.session["plan"] = [t.model_dump() for t in tasks.values()]
+        run.session["answer"] = "计划已生成。可调整分工，确认后执行。"
+        return "", [], None
     team["phase"] = "developing"
     agents = {}
     ancestors = {}
@@ -314,6 +338,10 @@ async def collaborate(run, keys, emit, patches):
         agents[i].update(
             read_only=t.review or t.analysis, analysis=t.analysis, attempt=0
         )
+        if workspace:
+            agents[i].update(task_paths=t.paths, task_skills=t.skills)
+    if workspace:
+        workspace.prepare(tasks, agents, ancestors)
     emit("status", f"已创建 {len(tasks)} 个子 Agent，最多并行 {team['limit']} 个")
 
     team["audit"] = {
@@ -400,6 +428,8 @@ async def collaborate(run, keys, emit, patches):
                     raise RunError(f"A{i} 没有生成代码改动，已阻止合并")
                 row["paths"] = diff["paths"]
                 patches[row["id"]] = diff["diff"]
+                if workspace:
+                    workspace.record(row, base, after)
             changes[i] = (base, after)
             if row["status"] != "rejected":
                 done(row)
@@ -450,13 +480,24 @@ async def collaborate(run, keys, emit, patches):
         team["phase"] = "integrating"
         emit("status", "按依赖顺序生成候选补丁，冲突时停止")
         after = await integrate(box, root, changes, changes.keys())
-        result = await finalize(box, root, after, run.repository, emit, run.checks)
+        result = await finalize(
+            box,
+            root,
+            after,
+            run.repository or ({"local": True} if workspace else None),
+            emit,
+            run.checks,
+        )
         requests = await inspect_candidate(
             team, run, agents, after, result, invoke, emit
         )
         if not requests:
             team["phase"] = "merging"
-            emit("status", "主 Agent 审查通过，已生成最终合并补丁")
+            if workspace:
+                run.session["answer"] = (
+                    team["reviews"][-1]["summary"] + " 请审查各分支后合并。"
+                )
+            emit("status", "主 Agent 审查通过，已生成候选补丁")
             return result
         team["phase"] = "reworking"
         selected = {
