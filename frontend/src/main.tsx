@@ -94,7 +94,7 @@ function Access({
   );
 }
 
-function App() {
+function App({ dark, theme }: { dark: boolean; theme: () => void }) {
   const [session, setSession] = useState<Session>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -136,16 +136,36 @@ function App() {
         exit={logout}
       />
     );
-  return <Workspace user={session.user} onLogout={logout} />;
+  return (
+    <Workspace
+      user={session.user}
+      onLogout={logout}
+      dark={dark}
+      theme={theme}
+    />
+  );
 }
-createRoot(document.getElementById("root")!).render(
-  <Theme
-    accentColor="indigo"
-    grayColor="slate"
-    radius="large"
-    appearance="light"
-  >
-    <App />
-    <Toaster position="bottom-right" richColors />
-  </Theme>,
-);
+import "./studio.css";
+function Root() {
+  const [dark, toggle] = useState(
+    localStorage.getItem("studio-theme") === "dark",
+  );
+  return (
+    <Theme
+      accentColor="indigo"
+      grayColor="slate"
+      radius="small"
+      appearance={dark ? "dark" : "light"}
+    >
+      <App
+        dark={dark}
+        theme={() => {
+          localStorage.setItem("studio-theme", dark ? "light" : "dark");
+          toggle(!dark);
+        }}
+      />
+      <Toaster position="bottom-right" richColors />
+    </Theme>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Root />);

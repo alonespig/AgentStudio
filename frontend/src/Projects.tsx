@@ -25,7 +25,13 @@ import { GithubAccess, RepositoryFields, useGithubRepos } from "./GitHub";
 import { RunStudio } from "./RunStudio";
 import { Modal, useRows } from "./shared";
 
-export function Projects() {
+export function Projects({
+  refresh,
+  start,
+}: {
+  refresh: () => void;
+  start: (p: Project) => void;
+}) {
   const { items, setItems, state } = useRows<Project>("/projects");
   const skills = useRows<Skill>("/skills");
   const [current, open] = useState<Project>();
@@ -41,6 +47,7 @@ export function Projects() {
     setItems((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
     toast.success(repo.remove ? "已解除项目关联" : "已读取 GitHub 仓库根目录");
     setRepo(undefined);
+    refresh();
   }
   const [query, search] = useState("");
   const filtered = items.filter((p) =>
@@ -72,6 +79,7 @@ export function Projects() {
     );
     setItems([record, ...items.filter((p) => p.id !== record.id)]);
     setEdit(undefined);
+    refresh();
     search("");
     toast.success(importing ? "已从 GitHub 导入项目" : "项目已保存");
   }
@@ -152,10 +160,15 @@ export function Projects() {
                           <Pencil size={16} />
                           编辑
                         </Button>
-                        <Button onClick={() => open(p)}>
+                        <Button
+                          variant="ghost"
+                          color="gray"
+                          onClick={() => open(p)}
+                        >
                           <Play size={15} />
-                          运行任务
+                          任务记录
                         </Button>
+                        <Button onClick={() => start(p)}>新对话</Button>
                       </div>
                     </div>
                     {p.repository && (

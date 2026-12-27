@@ -92,6 +92,7 @@ const phases: Record<string, string> = {
   queued: "等待调度",
 };
 export type Run = {
+  room_id?: number | null;
   checks: Report | null;
   repair: Repair | null;
   fingerprint?: string;

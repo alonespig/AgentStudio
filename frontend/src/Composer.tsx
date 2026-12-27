@@ -1,0 +1,529 @@
+import { useState, useRef, useEffect } from "react";
+import {
+  ArrowUp,
+  Square,
+  Plus,
+  Trash2,
+  Settings2,
+  Paperclip,
+  Play,
+  ListTree,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api, type Project, type Provider, type Skill } from "./api";
+import type { Agent } from "./Library";
+import { IssuePicker, type Issue } from "./GitHub";
+import { useRows } from "./shared";
+import {
+  type Task,
+  type Turn,
+  type Room,
+  type Branch,
+  fail,
+  agentKey,
+} from "./studio";
+
+const toggle = (arr: string[], key: string) =>
+  arr.includes(key) ? arr.filter((v) => v !== key) : [...arr, key];
+const modes = { solo: "开发", ask: "提问", plan: "先规划", team: "团队执行" };
+function blank(): Task {
+  return {
+    title: "",
+    task: "",
+    slot: 1,
+    analysis: false,
+    review: false,
+    slug: "",
+    depends_on: [],
+    paths: [],
+    skills: [],
+  };
+}
+function TaskList({
+  tasks,
+  set,
+  pool,
+  skills,
+}: {
+  tasks: Task[];
+  set: (rows: Task[]) => void;
+  pool: string[];
+  skills: Skill[];
+}) {
+  return (
+    <div className="taskList">
+      {tasks.map((t, i) => {
+        const update = (p: Partial<Task>) =>
+          set(tasks.map((v, j) => (i === j ? { ...v, ...p } : v)));
+        return (
+          <div key={i} className="job">
+            <div className="tools">
+              <strong>A{i + 1}</strong>
+              <input
+                className="flex"
+                placeholder="子任务名称"
+                value={t.title}
+                maxLength={60}
+                onChange={(e) => update({ title: e.target.value })}
+              />
+              <select
+                aria-label="职责"
+                value={t.analysis ? "analysis" : t.review ? "review" : "code"}
+                onChange={(e) =>
+                  update({
+                    analysis: e.target.value === "analysis",
+                    review: e.target.value === "review",
+                  })
+                }
+              >
+                <option value="code">开发</option>
+                <option value="analysis">分析</option>
+                <option value="review">验收</option>
+              </select>
+              <button
+                aria-label="移除任务"
+                onClick={() =>
+                  set(
+                    tasks
+                      .filter((_, j) => i !== j)
+                      .map((v) => ({
+                        ...v,
+                        depends_on: v.depends_on
+                          .filter((n) => n !== i + 1)
+                          .map((n) => (n > i + 1 ? n - 1 : n)),
+                      })),
+                  )
+                }
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={t.task}
+              placeholder="负责哪些文件，怎样算完成？"
+              maxLength={2400}
+              onChange={(e) => update({ task: e.target.value })}
+            />
+            <div className="tools wrap">
+              <select
+                aria-label="子任务 Agent"
+                value={t.slot}
+                onChange={(e) => update({ slot: +e.target.value })}
+              >
+                {pool.map((k, n) => (
+                  <option key={n} value={n + 1}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+              {!t.analysis && !t.review && (
+                <input
+                  className="flex"
+                  placeholder="分支后缀（默认 A 号）"
+                  value={t.slug}
+                  maxLength={50}
+                  onChange={(e) => update({ slug: e.target.value })}
+                />
+              )}
+            </div>
+            {i > 0 && (
+              <div className="tools wrap">
+                依赖{" "}
+                {tasks.slice(0, i).map((v, j) => (
+                  <label key={j} title={v.title}>
+                    <input
+                      type="checkbox"
+                      checked={t.depends_on.includes(j + 1)}
+                      onChange={() =>
+                        update({
+                          depends_on: t.depends_on.includes(j + 1)
+                            ? t.depends_on.filter((n) => n !== j + 1)
+                            : [...t.depends_on, j + 1],
+                        })
+                      }
+                    />{" "}
+                    A{j + 1}
+                  </label>
+                ))}
+              </div>
+            )}
+            <details>
+              <summary>技能与路径限制</summary>
+              <input
+                style={{ width: "100%" }}
+                placeholder="允许修改的路径，用逗号分隔"
+                value={t.paths.join(",")}
+                onChange={(e) => update({ paths: e.target.value.split(",") })}
+              />
+              {skills.map((s) => (
+                <label key={s.id}>
+                  <input
+                    type="checkbox"
+                    checked={t.skills.includes(s.id)}
+                    onChange={() => update({ skills: toggle(t.skills, s.id) })}
+                  />
+                  {s.title}
+                </label>
+              ))}
+            </details>
+          </div>
+        );
+      })}
+      <button
+        disabled={tasks.length >= 6}
+        onClick={() => set([...tasks, blank()])}
+      >
+        <Plus size={14} />
+        添加子任务
+      </button>
+    </div>
+  );
+}
+export type Seed = { text: string; turn?: Turn; action?: string };
+export function Composer({
+  room,
+  branch,
+  project,
+  live,
+  reload,
+  seed,
+  setPanel,
+  userId,
+}: {
+  room: Room;
+  branch: Branch;
+  project: Project;
+  live?: Turn;
+  reload: (t?: Turn) => void;
+  seed?: Seed;
+  setPanel: (tab: string) => void;
+  userId: number;
+}) {
+  const providers = useRows<Provider>("/providers"),
+    agents = useRows<Agent>("/agents"),
+    skills = useRows<Skill>("/skills");
+  const choices = [
+    ...agents.items.map(agentKey),
+    ...providers.items
+      .filter((p) => p.checked_at)
+      .flatMap((p) => p.models.map((m) => p.vendor + "/" + m)),
+  ];
+  const [leader, pick] = useState(""),
+    head =
+      leader || choices.find((s) => s.endsWith("-pro")) || choices[0] || "";
+  const [members, assign] = useState<string[]>([]);
+  const pool = members.length ? members : [head];
+  const [mode, change] = useState("solo"),
+    [prompt, type] = useState(""),
+    [shared, allow] = useState(false),
+    [busy, wait] = useState(false);
+  const [tasks, set] = useState<Task[]>([]),
+    [config, configure] = useState(false),
+    [selected, select] = useState(project.skills),
+    [issue, choose] = useState<Issue>();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const key = "team:" + userId + ":" + project.id;
+  const [template, save] = useState(() => localStorage.getItem(key));
+  const multi = mode === "plan" || mode === "team";
+  useEffect(() => {
+    if (!seed) return;
+    type(seed.text);
+    const t = seed.turn;
+    if (t?.session) {
+      change(
+        t.session.plan
+          ? "team"
+          : t.session.mode === "check"
+            ? "solo"
+            : t.session.mode,
+      );
+      set(t.session.plan || []);
+      pick(agentKey(t.session.lead));
+      assign(t.team?.pool.map(agentKey) || []);
+      select(t.session.skills);
+      configure(!!t.team);
+    } else if (seed.action) {
+      change(seed.action);
+      configure(seed.action === "team");
+      if (seed.action === "team") set([blank()]);
+    }
+    input.current?.focus();
+  }, [seed]);
+  async function submit(check = false) {
+    if (busy || live) return;
+    if (document.querySelector("[data-unsaved=true]"))
+      return toast.error("请先保存编辑中的文件");
+    const text = prompt.trim();
+    if (!check && (!text || !head)) return toast.error("请配置模型并填写需求");
+    if (!check && !shared) return toast.error("请先确认发送给所选模型");
+    const mention = choices.find(
+      (k) => k.startsWith("@") && text.startsWith(k + " "),
+    );
+    wait(true);
+    try {
+      const t = await api<Turn>("/rooms/" + room.id + "/turns", {
+        head: branch.head,
+        branch: branch.name,
+        mode: check ? "check" : mode,
+        leader: mention || head,
+        members: multi && !check ? pool : [],
+        tasks:
+          mode === "team" && !check
+            ? tasks.map((t) => ({
+                ...t,
+                paths: t.paths.map((v) => v.trim()).filter(Boolean),
+              }))
+            : [],
+        skills: selected,
+        share: shared,
+        prompt: check ? "" : text,
+        issue: issue && { number: issue.number, version: issue.version },
+      });
+      if (!check) {
+        type("");
+        choose(undefined);
+        set([]);
+        configure(false);
+        change("solo");
+      }
+      reload(t);
+      if (check || multi) setPanel(check ? "检查" : "协作");
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  }
+  if (room.archived || branch.state === "merged")
+    return (
+      <div className="locked">
+        当前{room.archived ? "会话已归档" : "分支已合并"}，仅可查看。
+      </div>
+    );
+  return (
+    <div className="composer">
+      {config && (
+        <div className="options">
+          <div className="tools">
+            <strong className="flex">本轮配置</strong>
+            <button onClick={() => configure(false)}>
+              <X size={14} />
+            </button>
+          </div>
+          <div className="tools wrap">
+            技能{" "}
+            {skills.items.map((s) => (
+              <label key={s.id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(s.id)}
+                  onChange={() => select(toggle(selected, s.id))}
+                />
+                {s.title}
+              </label>
+            ))}
+          </div>
+          {multi && (
+            <>
+              <div className="tools wrap">
+                <strong>执行成员</strong>
+                <button
+                  onClick={() => {
+                    const val = JSON.stringify({ head, pool, tasks });
+                    localStorage.setItem(key, val);
+                    save(val);
+                    toast.success("已保存到本机当前项目");
+                  }}
+                >
+                  保存模板
+                </button>
+                {template && (
+                  <button
+                    onClick={() => {
+                      const v = JSON.parse(template);
+                      pick(v.head);
+                      assign(v.pool);
+                      set(v.tasks);
+                      change("team");
+                    }}
+                  >
+                    载入模板
+                  </button>
+                )}
+              </div>
+              {choices.map((c) => (
+                <label key={c}>
+                  <input
+                    type="checkbox"
+                    checked={members.includes(c)}
+                    disabled={!members.includes(c) && members.length >= 6}
+                    onChange={() => {
+                      const next = toggle(members, c);
+                      assign(next);
+                      set(
+                        tasks.map((t) => ({
+                          ...t,
+                          slot: Math.max(1, next.indexOf(pool[t.slot - 1]) + 1),
+                        })),
+                      );
+                    }}
+                  />{" "}
+                  {c}
+                </label>
+              ))}
+              {!members.length && (
+                <small>默认复用主模型，可同时创建多个实例。</small>
+              )}
+              {mode === "team" ? (
+                <TaskList
+                  tasks={tasks}
+                  set={set}
+                  pool={pool}
+                  skills={skills.items}
+                />
+              ) : (
+                <p>生成计划后可编辑分工，再确认执行。</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <div className="inputBox">
+        {issue && (
+          <button onClick={() => choose(undefined)}>
+            #{issue.number} {issue.title} <X size={12} />
+          </button>
+        )}
+        <textarea
+          ref={input}
+          rows={3}
+          maxLength={6000}
+          value={prompt}
+          placeholder={
+            head
+              ? "描述需求，或 @角色 指定本轮负责人…"
+              : "先在「模型连接」中验证一个模型，也可直接编辑文件"
+          }
+          onChange={(e) => type(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <div className="tools wrap">
+          <select
+            aria-label="开发方式"
+            value={mode}
+            onChange={(e) => {
+              change(e.target.value);
+              configure(["team", "plan"].includes(e.target.value));
+            }}
+          >
+            {Object.entries(modes).map(([v, n]) => (
+              <option key={v} value={v}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <select
+            className="flex"
+            title="主 Agent"
+            aria-label="主 Agent"
+            value={head}
+            onChange={(e) => pick(e.target.value)}
+          >
+            {!choices.length && <option>未连接模型</option>}
+            {choices.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+          <button
+            title="配置角色和技能"
+            aria-pressed={config}
+            onClick={() => configure(!config)}
+          >
+            <Settings2 size={16} />
+          </button>
+          <label title="附加文本文件" className="attach">
+            <Paperclip size={16} />
+            <input
+              type="file"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                if (f.size > 20000) return toast.error("仅支持小型文本文件");
+                const s = prompt + "\n" + f.name + "\n" + (await f.text());
+                if (s.length > 6000 || s.includes("\0"))
+                  return toast.error("请使用较短的纯文本");
+                type(s);
+              }}
+            />
+          </label>
+          {live ? (
+            <button
+              className="send"
+              title="停止"
+              onClick={() =>
+                api("/runs/" + live.id + "/cancel", {}).catch(fail)
+              }
+            >
+              <Square size={15} fill="currentColor" />
+            </button>
+          ) : (
+            <button
+              className="send"
+              title="发送"
+              disabled={busy || !prompt.trim() || !head}
+              onClick={() => submit()}
+            >
+              <ArrowUp size={18} />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="tools wrap footTools">
+        <label>
+          <input
+            type="checkbox"
+            checked={shared}
+            onChange={(e) => allow(e.target.checked)}
+          />
+          允许发送代码、技能和对话给所选模型
+        </label>
+        <button
+          title="手动创建子任务"
+          onClick={() => {
+            change("team");
+            configure(true);
+            if (!tasks.length) set([blank()]);
+          }}
+        >
+          <ListTree size={14} />
+          分工
+        </button>
+        {room.repository && (
+          <IssuePicker
+            project={project}
+            choose={(i) => {
+              choose(i);
+              type(i.title);
+            }}
+          />
+        )}
+        <button disabled={!!live || busy} onClick={() => submit(true)}>
+          <Play size={13} />
+          检查
+        </button>
+      </div>
+    </div>
+  );
+}
