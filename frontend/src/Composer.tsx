@@ -247,6 +247,7 @@ export function Composer({
   const [template, save] = useState(() => localStorage.getItem(key));
   const [actor, direct] = useState("all");
   const [dialogue, discuss] = useState(true);
+  const [remember, recall] = useState(true);
   const multi = mode === "plan" || mode === "team";
   useEffect(() => {
     const key = "compare-" + room.id;
@@ -329,6 +330,7 @@ export function Composer({
         skills: selected,
         share: shared,
         dialogue,
+        remember,
         smart,
         prompt: check ? "" : text,
         issue: issue && { number: issue.number, version: issue.version },
@@ -408,6 +410,14 @@ export function Composer({
               </label>
             ))}
           </div>
+          <label title="引用项目记忆，验证成功后记录文件名和检查项">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => recall(e.target.checked)}
+            />
+            使用并积累项目记忆
+          </label>
           {multi && (
             <>
               <div className="tools wrap">
@@ -628,7 +638,7 @@ export function Composer({
             checked={shared}
             onChange={(e) => allow(e.target.checked)}
           />
-          允许发送代码、技能和对话给所选模型
+          允许发送代码、技能、对话{remember ? "及项目记忆" : ""}给所选模型
         </label>
         <button
           title="手动创建子任务"

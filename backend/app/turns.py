@@ -35,6 +35,7 @@ class Turn(BaseModel):
     share: bool = False
     dialogue: bool = True
     smart: bool = False
+    remember: bool = False
     issue: IssueRef | None = None
 
 
@@ -142,6 +143,7 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
                 team["manual"] = [t.model_dump() for t in tasks]
     session = {
         "mode": mode,
+        "remember": form.remember and mode in ("ask", "team", "plan", "solo"),
         "folder": form.folder,
         "branch": form.branch,
         "head": form.head,

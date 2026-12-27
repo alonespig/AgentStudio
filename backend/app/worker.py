@@ -147,6 +147,10 @@ def persist(
         if workspace and run.room_id and run.status == "cancelled":
             run.session = workspace.options
         run.finished_at = now()
+        if workspace:
+            from .memory import snapshot
+
+            snapshot(db, run)
         return False
 
 

@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { api, type Project } from "./api";
 import { Composer, type Seed } from "./Composer";
+import { Knowledge } from "./Knowledge";
 import { Files } from "./Files";
 import { Branches, Patch } from "./Branches";
 import { Approval } from "./GitHub";
@@ -789,9 +790,10 @@ export default function Workbench({
             name="memory"
             maxLength={4000}
             defaultValue={room.memory}
-            rows={12}
+            rows={4}
             style={{ width: "100%" }}
           />
+          <Knowledge pid={project.id} turns={turns} />
         </Modal>
       )}
     </div>

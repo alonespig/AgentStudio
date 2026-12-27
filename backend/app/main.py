@@ -21,6 +21,7 @@ from .integration import router as integration
 from .integrations import router as integrations
 from .library import catalog
 from .library import router as library
+from .memory import router as memory
 from .rooms import router as rooms
 from .runs import router as runs
 from .runtime import probe_codex
@@ -33,6 +34,7 @@ app.include_router(turns, prefix="/api")
 app.include_router(rooms, prefix="/api")
 app.include_router(library, prefix="/api")
 app.include_router(integration, prefix="/api")
+app.include_router(memory, prefix="/api")
 
 
 @app.exception_handler(RunError)
