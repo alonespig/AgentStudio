@@ -302,6 +302,11 @@ class Workspace:
                 run.prompt = original
         mode = self.options["mode"]
         after = self.files
+        if mode == "ide":
+            from .desktop import Desktop
+
+            self.desktop = Desktop()
+            return await self.desktop.run(self)
         if mode == "preview":
             folder = self.options["folder"]
             if folder != "." and not any(

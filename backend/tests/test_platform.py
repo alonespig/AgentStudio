@@ -377,6 +377,82 @@ def make_room(client):
     return f"/api/rooms/{cid}", pid
 
 
+def test_workspace_tools(client):
+    import base64
+
+    from app.db import Run
+    from app.desktop import Desktop
+
+    url, pid = make_room(client)
+    root = f"/api/projects/{pid}/memory"
+    added = client.put(root, json={"text": "API 统一约定", "pin": True})
+    assert added.status_code == 200, added.text
+    mid = added.json()["id"]
+    assert client.get(root).json()[0]["pin"]
+    assert client.get(f"/api/projects/{pid + 100}/memory").status_code == 404
+    assert client.delete(f"{root}/{mid}").status_code == 200
+    b = client.get(url).json()["branches"][0]
+    target = {"branch": b["name"], "head": b["head"]}
+    assert (
+        client.post(
+            url + "/turns", json={**target, "mode": "ide", "folder": "../"}
+        ).status_code
+        == 422
+    )
+    resp = client.post(url + "/turns", json={**target, "mode": "ide"})
+    assert resp.status_code == 202, resp.text
+    rid = resp.json()["id"]
+    endpoint = f"/api/runs/{rid}"
+    send = endpoint + "/input"
+    assert client.post(send, json={"action": "stop"}).status_code == 409
+    gen = app.dependency_overrides[database]()
+    db = next(gen)
+    task = db.get(Run, rid)
+    task.status = "running"
+    db.commit()
+    assert client.post(send, json={"action": "sync"}).status_code == 422
+    assert client.post(send, json={"action": "click", "x": 2}).status_code == 422
+    assert (
+        client.post(send, json={"action": "command", "text": "pwd"}).status_code == 200
+    )
+    assert (
+        client.post(
+            url + "/changes",
+            json={**target, "action": "write", "path": "test.py", "value": "pass"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            url + "/changes",
+            json={**target, "action": "write", "path": "test.py", "value": "pass"},
+        ).status_code
+        == 409
+    )
+    db.refresh(task)
+    desktop = Desktop()
+    desktop.image = base64.b64encode(b"\\xff\\xd8\\xff").decode()
+    desktop.flush(task)
+    db.commit()
+    assert [desktop.queue.get_nowait()["action"] for _ in range(2)] == [
+        "command",
+        "sync",
+    ]
+    assert client.get(endpoint + "/frame").status_code == 200
+    task.status = "succeeded"
+    task.finished_at = task.created_at
+    task.session = {
+        **task.session,
+        "usage": [{"actor": "A1", "model": "example", "cost": None}],
+    }
+    db.commit()
+    assert client.get(endpoint + "/frame").status_code == 404
+    body = {"actor": "A1", "model": "example", "amount": 1.25}
+    assert client.put(endpoint + "/cost/0", json=body).json()["actual"] == 1.25
+    assert client.put(endpoint + "/cost/1", json=body).status_code == 409
+    gen.close()
+
+
 def test_workspace(client):
     url, pid = make_room(client)
 

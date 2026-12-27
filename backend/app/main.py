@@ -13,6 +13,7 @@ from .auth import Admin, Current, router
 from .costs import router as costs
 from .db import DB, GitHubApp, Project
 from .delivery import router as delivery
+from .desktop import router as desktop
 from .forge import authorized_repositories, token
 from .forge import router as forge
 from .github import import_public_repo
@@ -37,6 +38,7 @@ app.include_router(library, prefix="/api")
 app.include_router(integration, prefix="/api")
 app.include_router(memory, prefix="/api")
 app.include_router(costs, prefix="/api")
+app.include_router(desktop, prefix="/api")
 
 
 @app.exception_handler(RunError)

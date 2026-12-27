@@ -91,6 +91,7 @@ try {
       .getByPlaceholder("子任务名称")
       .fill("测试");
     await page.locator(".job").nth(1).locator("textarea").fill("add-test");
+    await page.getByLabel("子任务引擎").nth(1).selectOption("pi");
     await shot("tasks");
     await page.locator(".inputBox textarea").fill("为 Python 项目实现功能");
     await page.getByTitle("发送", { exact: true }).click();
@@ -103,6 +104,7 @@ try {
     if (!(await page.locator(".teamPanel").isVisible()))
       await page.getByTitle("协作", { exact: true }).click();
     await page.locator(".teamPanel").waitFor();
+    await page.locator(".peerRoom").getByText("contract-42").waitFor();
     await shot("collaboration");
     await page.locator(".actorLine").nth(1).click();
     await click("查看补丁");
@@ -140,6 +142,22 @@ try {
     await page.reload();
     await page.locator(".mergeBanner").getByText("查看检查 #3").click();
     await page.getByText("来自团队任务 #2 的合并检查").waitFor();
+    await page.getByTitle("文件", { exact: true }).click();
+    await click("启动终端与预览");
+    const cli = page.getByLabel("终端命令");
+    await cli.fill("pwd");
+    await cli.press("Enter");
+    await page.locator(".consoleOut").getByText("console-ok").waitFor();
+    await shot("terminal");
+    await page.getByTitle("停止开发沙箱").click();
+    await page.locator(".consoleOut").waitFor({ state: "detached" });
+    await page.getByTitle("会话记忆").click();
+    await page
+      .getByPlaceholder("写下项目约定、排障经验或测试方法")
+      .fill("项目共享测试");
+    await click("添加记忆");
+    await page.getByText(/置顶.*项目共享测试/).waitFor();
+    await page.keyboard.press("Escape");
     await page.getByTitle("手动创建子任务").click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTitle("收起", { exact: true }).click();

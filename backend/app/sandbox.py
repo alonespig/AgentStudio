@@ -154,7 +154,7 @@ class Sandbox:
             raise RunError("运行时配置无效")
         layer = (
             await self.prepare(job["files"])
-            if job["kind"] in ("run", "project-check", "preview")
+            if job["kind"] in ("run", "project-check", "preview", "ide")
             and job.get("tool") not in ("compile", "ruff", "syntax", "manifest")
             else None
         )
@@ -231,7 +231,10 @@ class Sandbox:
         async def steer():
             while True:
                 item = await self.steering.get()
-                await write({"kind": "steer", **turn, "text": item})
+                if job["kind"] == "ide":
+                    await write({"kind": "control", "control": item})
+                else:
+                    await write({"kind": "steer", **turn, "text": item})
 
         listener = None
         outgoing = None
@@ -271,6 +274,8 @@ class Sandbox:
                     if job.get("tools") is False:
                         body.update(tools=[], tool_choice="none")
                     outgoing = asyncio.create_task(relay(msg["id"], body, calls))
+                elif kind == "frame" and job["kind"] == "ide":
+                    self.emit(kind, msg["image"])
                 elif kind == "started":
                     turn = {"thread": msg["thread"], "turn": msg["turn"]}
                     if self.steering is not None and listener is None:
@@ -284,6 +289,7 @@ class Sandbox:
                         "check": "check",
                         "project-check": "checked",
                         "preview": "preview",
+                        "ide": "closed",
                         "merge": "merge",
                     }[job["kind"]]
                 ):

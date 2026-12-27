@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { api, type Project } from "./api";
 import { Composer, type Seed } from "./Composer";
 import { Knowledge } from "./Knowledge";
+import { Desktop } from "./Desktop";
 import { Files } from "./Files";
 import { Branches, Patch } from "./Branches";
 import { Approval } from "./GitHub";
@@ -45,6 +46,7 @@ const tabs = [
   ["检查", CheckCheck],
 ] as const;
 const kinds: Record<string, string> = {
+  frame: "画面",
   steer: "补充指令",
   peer: "成员沟通",
   status: "进度",
@@ -67,7 +69,7 @@ function Logs({ rows, actor = "" }: { rows: Log[]; actor?: string }) {
   return (
     <div className="journal">
       {rows
-        .filter((r) => !actor || actor === r.actor)
+        .filter((r) => r.kind !== "frame" && (!actor || actor === r.actor))
         .map((r) => (
           <div key={r.id} data-kind={r.kind}>
             <small>
@@ -731,15 +733,32 @@ export default function Workbench({
               }}
             />
             {panel === "文件" ? (
-              <Files
-                key={b.name}
-                room={room}
-                branch={b}
-                dark={dark}
-                edit={edit}
-                locked={locked}
-                quote={(s) => seedText({ text: "请看这段代码\n" + s })}
-              />
+              <>
+                <Files
+                  key={b.name}
+                  room={room}
+                  branch={b}
+                  dark={dark}
+                  edit={edit}
+                  locked={
+                    locked &&
+                    !(
+                      live?.session?.mode === "ide" &&
+                      live.status === "running" &&
+                      live.session.branch === b.name
+                    )
+                  }
+                  quote={(s) => seedText({ text: "请看这段代码\n" + s })}
+                />
+                <Desktop
+                  room={room}
+                  branch={b}
+                  live={live}
+                  logs={logs}
+                  locked={locked}
+                  reload={() => void load()}
+                />
+              </>
             ) : panel === "分支" ? (
               <Branches
                 room={room}

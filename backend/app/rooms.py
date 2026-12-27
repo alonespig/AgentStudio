@@ -64,7 +64,7 @@ def room_for(db, uid, cid, lock=False):
     return room
 
 
-def idle(db, room):
+def idle(db, room, editing=None):
     if db.scalar(
         select(Run.id).where(
             Run.room_id == room.id,
@@ -74,7 +74,9 @@ def idle(db, room):
         raise HTTPException(409, "发布中，请稍后再试")
     if db.scalar(
         select(Run.id).where(
-            Run.room_id == room.id, Run.status.in_(("queued", "running", "cancelling"))
+            Run.room_id == room.id,
+            Run.status.in_(("queued", "running", "cancelling")),
+            Run.id != (editing or -1),
         )
     ):
         raise HTTPException(409, "执行中，请先停止或等待任务完成")
@@ -327,7 +329,20 @@ def diff(cid: int, user: Current, db: DB, branch: str):
 @router.post("/rooms/{cid}/changes")
 def change(cid: int, form: Change, user: Current, db: DB):
     room = room_for(db, user.id, cid, True)
-    idle(db, room)
+    desktop = None
+    if form.action == "write":
+        desktop = db.scalar(
+            select(Run)
+            .where(
+                Run.owner_id == user.id,
+                Run.room_id == cid,
+                Run.status == "running",
+                Run.session["mode"].as_string() == "ide",
+                Run.session["branch"].as_string() == form.branch,
+            )
+            .with_for_update()
+        )
+    idle(db, room, desktop.id if desktop else None)
     row = branch_of(room, form.branch, form.head)
     writable(room, row)
     main = room.branches[0]
@@ -398,6 +413,12 @@ def change(cid: int, form: Change, user: Current, db: DB):
                 files = git.files(form.value)
             elif act == "write":
                 files[path] = b64(form.value.encode())
+                if desktop:
+                    from .desktop import enqueue
+
+                    enqueue(
+                        desktop, {"action": "sync", "path": path, "data": files[path]}
+                    )
             else:
                 if path not in files:
                     raise HTTPException(404, "文件不存在")

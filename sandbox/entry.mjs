@@ -17,7 +17,7 @@ import { once } from "node:events";
 
 // Bound the lifetime even if the SSH client disappears.
 setTimeout(() => process.exit(124), 640000).unref();
-let answer = "", piAgent;
+let answer = "", piAgent,control;
 const work = "/work/repo";
 const home = "/tmp/codex";
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -553,6 +553,13 @@ function handle(line) {
     case "apply":
     case "diff":
       return compare(job);
+    case "ide":
+      materialize(work,job.files);
+      baseline();
+      activate(job);
+      return import("./desktop.mjs").then(m=>{control=m.desktop(job,send)});
+    case "control":
+      return control?.(job.control)
     case "preview":
       materialize(work,job.files);
       activate(job);
@@ -572,6 +579,7 @@ function handle(line) {
       }).then(()=>send({kind:"status",message:"已将补充指令送达当前 Agent"}))
         .catch(()=>send({kind:"warning",message:"当前回合无法接收指令，请在下一轮继续"}));
     case "interrupt":
+      if(control)return control({action:"stop"})
       if(piAgent)return piAgent.abort()
       return rpc("turn/interrupt", {
         threadId: job.thread,

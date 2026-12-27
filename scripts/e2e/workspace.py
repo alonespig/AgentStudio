@@ -52,6 +52,13 @@ async def scenario(schema):
 
     async def fake_run(self, job, *args):
         kind = job["kind"]
+        if kind == "ide":
+            while True:
+                ctl = await self.steering.get()
+                if ctl["action"] == "stop":
+                    return {"kind": "closed"}
+                if ctl["action"] == "command":
+                    self.emit("output", "console-ok")
         if kind == "project-check":
             return {"code": 0, "output": "fixture", "ms": 1}
         if kind == "diff":
@@ -68,12 +75,28 @@ async def scenario(schema):
         self.emit("command", "ls")
         await asyncio.sleep(0.3)
         files = job["files"].copy()
-        if "最终代码审查" in job["prompt"]:
+        self.emit(
+            "usage",
+            json.dumps(
+                {
+                    "inputTokens": 1100,
+                    "cachedInputTokens": 100,
+                    "outputTokens": 100,
+                    "totalTokens": 1200,
+                }
+            ),
+        )
+        if "现在只读协助" in job["prompt"]:
+            answer = "contract-42"
+        elif "最终代码审查" in job["prompt"]:
             if not {"main.py", "test_main.py"} <= files.keys():
                 raise AssertionError("missing agent contribution")
             answer = json.dumps(
                 {"approved": True, "summary": "Both files verified", "findings": []}
             )
+        elif "add-test" in job["prompt"] and "contract-42" not in job["prompt"]:
+            assert job["engine"] == "pi"
+            answer = "STUDIO_ASK A1 confirm"
         elif "add-test" in job["prompt"]:
             files["test_main.py"] = b64(
                 b"from main import answer\n\ndef test_answer():\n    assert answer() == 42\n"

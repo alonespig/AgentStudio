@@ -40,6 +40,8 @@ def claim():
         for run in db.scalars(stale.with_for_update(skip_locked=True)):
             run.status = "cancelled" if run.status == "cancelling" else "failed"
             run.finished_at = now()
+            if (run.session or {}).get("mode") == "ide":
+                run.patches = None
             if run.team:
                 state = deepcopy(run.team)
                 finish_team(state, run.status)
@@ -72,6 +74,7 @@ def credentials(run):
         if getattr(run, "room_id", None) and run.session["mode"] in (
             "check",
             "preview",
+            "ide",
         ):
             return {}
         result = {}
@@ -117,6 +120,8 @@ def persist(
         else:
             if routing:
                 routing.route(db)
+                if getattr(routing, "desktop", None):
+                    routing.desktop.flush(run)
             if workspace:
                 workspace.finish(db, run)
             db.add_all(buffer)
@@ -146,6 +151,8 @@ def persist(
             }
         if workspace and run.room_id and run.status == "cancelled":
             run.session = workspace.options
+        if (run.session or {}).get("mode") == "ide":
+            run.patches = None
         run.finished_at = now()
         if workspace:
             from .memory import snapshot

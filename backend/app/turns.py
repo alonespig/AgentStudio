@@ -26,7 +26,7 @@ class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     head: str
     branch: str
-    mode: Literal["solo", "plan", "team", "check", "ask", "preview"] = "solo"
+    mode: Literal["solo", "plan", "team", "check", "ask", "preview", "ide"] = "solo"
     folder: str = Field(default=".", max_length=320)
     leader: str = Field(default="", max_length=200)
     members: list[str] = Field(default_factory=list, max_length=6)
@@ -105,7 +105,17 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
             ),
             None,
         )
-    if mode == "preview":
+    if mode == "ide":
+        if form.folder != "." and (
+            form.folder.startswith("/")
+            or "\\" in form.folder
+            or any(p in ("", ".", "..", ".git") for p in form.folder.split("/"))
+        ):
+            raise HTTPException(422, "无效目录")
+        lead = {"vendor": "local", "model": "IDE"}
+        prompt = "开发沙箱 · " + form.folder
+        selected = []
+    elif mode == "preview":
         lead = {"vendor": "local", "model": "Chromium"}
         prompt = "预览页面 · " + form.folder
         selected = []
@@ -199,7 +209,7 @@ def steer(rid: int, form: Directive, user: Current, db: DB):
     if (
         run.status != "running"
         or not run.room_id
-        or run.session["mode"] in ("check", "preview")
+        or run.session["mode"] in ("check", "preview", "ide")
     ):
         raise HTTPException(409, "当前任务未在执行，请发起下一轮")
     if not form.message.strip() or "\0" in form.message:

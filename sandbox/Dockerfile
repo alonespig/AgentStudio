@@ -7,6 +7,6 @@ RUN apk add --no-cache chromium font-noto-cjk && npm install --prefix /opt/studi
 COPY pi/package*.json /opt/studio/pi/
 RUN npm ci --prefix /opt/studio/pi --ignore-scripts --no-audit --no-fund
 COPY pi/engine.mjs /opt/studio/pi/
-COPY entry.mjs preview.mjs build.py /opt/studio/
+COPY entry.mjs preview.mjs desktop.mjs build.py /opt/studio/
 USER node
 ENTRYPOINT ["node","/opt/studio/entry.mjs"]

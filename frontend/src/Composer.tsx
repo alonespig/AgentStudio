@@ -396,6 +396,18 @@ export function Composer({
       wait(false);
     }
   }
+  if (live?.session?.mode === "ide")
+    return (
+      <div className="locked">
+        开发沙箱已占用本轮工作区。
+        <button onClick={() => setPanel("文件")}>查看终端</button>{" "}
+        <button
+          onClick={() => api("/runs/" + live.id + "/cancel", {}).catch(fail)}
+        >
+          结束沙箱
+        </button>
+      </div>
+    );
   if (room.archived || branch.state === "merged")
     return (
       <div className="locked">
