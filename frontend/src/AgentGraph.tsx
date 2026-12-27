@@ -43,6 +43,10 @@ export type Agent = {
     finished: string;
     status: string;
   }[];
+  branch?: string;
+  commit?: string;
+  executed_model?: string;
+  name?: string;
   read_only?: boolean;
   analysis?: boolean;
   validation?: string;
@@ -128,7 +132,9 @@ const StepNode = memo(function StepNode({ data }: NodeProps<Step>) {
       </div>
       <div className="stepBottom">
         <ModelIcon size={12} />
-        <span title={a.model}>{a.model}</span>
+        <span title={a.executed_model || a.model}>
+          {a.executed_model || a.model}
+        </span>
         <b>
           {retry ? "返工中" : states[a.status]}
           {(a.attempt ?? 0) > 1 ? " · 第 " + a.attempt + " 次" : ""}

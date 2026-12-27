@@ -116,8 +116,11 @@ export function Workspace({
     [folded, fold] = useState<number[]>([]),
     [archived, archive] = useState(false),
     [pending, wait] = useState(false);
+  const readLink = () => /^#\/rooms\/(\d+)\/runs\/(\d+)$/.exec(location.hash);
+  const [linked, link] = useState(Number(readLink()?.[2]) || undefined);
   const [id, pick] = useState(
-    Number(sessionStorage.getItem("studio-room-" + user.id)),
+    Number(readLink()?.[1]) ||
+      Number(sessionStorage.getItem("studio-room-" + user.id)),
   );
   const room = rooms.find((t) => t.id === id),
     project = projects.find((p) => p.id === room?.project_id);
@@ -144,7 +147,25 @@ export function Workspace({
     window.addEventListener("beforeunload", before);
     return () => window.removeEventListener("beforeunload", before);
   }, []);
+  useEffect(() => {
+    const visit = () => {
+      const dest = readLink();
+      if (!dest) return;
+      if (!guard()) {
+        history.replaceState(null, "", location.pathname + location.search);
+        return;
+      }
+      pick(Number(dest[1]));
+      link(Number(dest[2]));
+      toggle(false);
+    };
+    window.addEventListener("hashchange", visit);
+    return () => window.removeEventListener("hashchange", visit);
+  }, []);
   function go(n: number) {
+    if (readLink())
+      history.replaceState(null, "", location.pathname + location.search);
+    link(undefined);
     pick(n);
     sessionStorage.setItem("studio-room-" + user.id, String(n));
     toggle(false);
@@ -382,7 +403,8 @@ export function Workspace({
         {room && project ? (
           <Suspense fallback={<div className="empty">打开会话…</div>}>
             <Workbench
-              key={id + ":" + room.archived}
+              key={id + ":" + room.archived + ":" + linked}
+              linked={linked}
               title={room.title}
               id={id}
               userId={user.id}

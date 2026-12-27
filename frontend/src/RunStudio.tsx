@@ -93,6 +93,7 @@ const phases: Record<string, string> = {
 };
 export type Run = {
   room_id?: number | null;
+  finished_at?: string | null;
   checks: Report | null;
   repair: Repair | null;
   fingerprint?: string;

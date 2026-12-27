@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect, lazy, Suspense } from "react";
+import { useState, useRef, useEffect } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import {
+  Link2,
   GitBranch,
   Files as Folder,
   Network,
@@ -35,7 +36,7 @@ import {
   status,
   active,
 } from "./studio";
-const Graph = lazy(() => import("./AgentGraph"));
+import { TeamPanel, Progress } from "./TeamPanel";
 const tabs = [
   ["文件", Folder],
   ["分支", GitBranch],
@@ -123,6 +124,9 @@ function Message({
           })}
         </small>
       </div>
+      {busy && t.team && (
+        <Progress team={t.team} onOpen={() => inspect("协作")} />
+      )}
       <details
         onToggle={(e) => {
           if (e.currentTarget.open && !rows && !history)
@@ -198,6 +202,28 @@ function Message({
             再次编辑
           </button>
         )}
+        {t.room_id && (
+          <button
+            title="复制任务链接"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  location.origin +
+                    location.pathname +
+                    "#/rooms/" +
+                    t.room_id +
+                    "/runs/" +
+                    t.id,
+                );
+                toast.success("链接已复制，仅当前账号可查看");
+              } catch {
+                toast.error("复制链接失败");
+              }
+            }}
+          >
+            <Link2 size={14} />
+          </button>
+        )}
         {!!answer && (
           <button
             title="复制回复"
@@ -239,7 +265,15 @@ function Inspector({
   tab,
   live,
   jump,
+  branches,
+  disabled,
+  goBranch,
+  onCheck,
 }: {
+  branches: Branch[];
+  disabled: boolean;
+  goBranch: (name: string) => void;
+  onCheck: (id: number) => void;
   turn?: Turn;
   tab: string;
   live: Log[];
@@ -283,32 +317,16 @@ function Inspector({
       {tab === "协作" ? (
         <>
           {team ? (
-            <>
-              <Suspense fallback="加载依赖图…">
-                <Graph team={team} actor={actor} select={select} />
-              </Suspense>
-              {team.agents.map((a) => (
-                <details key={a.id}>
-                  <summary>
-                    {a.id}　{a.title} · {status[a.status]}
-                  </summary>
-                  <p>
-                    {a.model}　{a.task}
-                  </p>
-                  <p>{a.validation}</p>
-                  {!!a.paths.length && (
-                    <a href={"/api/runs/" + id + "/patch?agent=" + a.id}>
-                      下载补丁
-                    </a>
-                  )}
-                </details>
-              ))}
-              {team.reviews?.map((v) => (
-                <p key={v.round}>
-                  第 {v.round} 轮审查　{v.summary}
-                </p>
-              ))}
-            </>
+            <TeamPanel
+              turn={r}
+              actor={actor}
+              select={select}
+              logs={active(r.status) ? live : rows}
+              branches={branches}
+              disabled={disabled}
+              goBranch={goBranch}
+              onCheck={onCheck}
+            />
           ) : (
             <p>
               当前为单 Agent 任务。选择「先规划」或「团队执行」可查看依赖图。
@@ -319,6 +337,9 @@ function Inspector({
         </>
       ) : (
         <>
+          {r.session?.source_run && (
+            <p>来自团队任务 #{r.session.source_run} 的合并检查</p>
+          )}
           {r.session?.preview?.map((p) => (
             <div key={p.width}>
               <h3>
@@ -359,6 +380,7 @@ export default function Workbench({
   title,
   id,
   userId,
+  linked,
   project,
   refresh,
   dark,
@@ -367,6 +389,7 @@ export default function Workbench({
   title: string;
   id: number;
   userId: number;
+  linked?: number;
   project: Project;
   refresh: () => void;
   dark: boolean;
@@ -390,6 +413,31 @@ export default function Workbench({
   const current = room?.runs.at(-1),
     live = active(current?.status) ? current : undefined;
   const b = room?.branches.find((v) => v.name === name) || room?.branches[0];
+  const branchProgress = live?.team?.agents
+    .map((a) => a.commit || a.branch || "")
+    .join("");
+  useEffect(() => {
+    if (!branchProgress) return;
+    let mounted = true;
+    const stamp = serial.current;
+    api<Room>(path + "?branch=" + encodeURIComponent(name))
+      .then((next) => {
+        if (mounted && stamp === serial.current)
+          set(
+            (r) =>
+              r && {
+                ...r,
+                branches: next.branches,
+                files: next.files,
+                history: next.history,
+              },
+          );
+      })
+      .catch(fail);
+    return () => {
+      mounted = false;
+    };
+  }, [branchProgress, live?.id, name]);
   async function load(next = name) {
     const stamp = ++serial.current;
     try {
@@ -404,6 +452,22 @@ export default function Workbench({
       if (stamp === serial.current) error((e as Error).message);
     }
   }
+  useEffect(() => {
+    if (!linked) return;
+    let mounted = true;
+    api<Turn>("/runs/" + linked)
+      .then((v) => {
+        if (!mounted) return;
+        if (v.room_id !== id) throw Error("任务不属于当前对话");
+        focus(v.id);
+        if (!active(v.status)) replace(v);
+        display(v.team ? "协作" : "检查");
+      })
+      .catch(fail);
+    return () => {
+      mounted = false;
+    };
+  }, [id, linked]);
   useEffect(() => {
     load();
     return () => {
@@ -476,10 +540,16 @@ export default function Workbench({
   };
   const locked = !!live || room.archived || b.state === "merged";
   const turns = [...older, ...room.runs];
-  const target = external || turns.find((t) => t.id === inspect) || current;
+  const target =
+    turns.find((t) => t.id === (external?.id ?? inspect)) ||
+    external ||
+    current;
   function jump(n: number) {
     api<Turn>("/runs/" + n)
-      .then(replace)
+      .then((v) => {
+        if (v.room_id && v.room_id !== id) throw Error("任务不属于当前对话");
+        replace(v);
+      })
       .catch(fail);
   }
   return (
@@ -683,6 +753,19 @@ export default function Workbench({
                 turn={target}
                 tab={panel}
                 live={logs}
+                disabled={!!live || room.archived}
+                branches={room.branches}
+                goBranch={(n) => {
+                  select(n);
+                  tab("分支");
+                }}
+                onCheck={(n) => {
+                  follow.current = true;
+                  focus(n);
+                  replace(undefined);
+                  tab("检查");
+                  void load("");
+                }}
                 jump={jump}
               />
             )}

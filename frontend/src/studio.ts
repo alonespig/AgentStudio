@@ -43,6 +43,9 @@ export type Usage = {
 export type Turn = Run & {
   session?: {
     branch: string;
+    head: string;
+    source_run?: number;
+    integration?: { sha: string; check: number; note: string; time: string };
     mode: string;
     answer?: string;
     plan?: Task[];
