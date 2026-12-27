@@ -189,3 +189,36 @@ def steer(rid: int, form: Directive, user: Current, db: DB):
     db.add(RunEvent(run_id=rid, kind="steer", actor=form.actor, message=form.message))
     db.commit()
     return {"queued": True}
+
+
+@router.get("/metrics")
+def metrics(user: Current, db: DB):
+    rows = db.scalars(
+        select(Run)
+        .where(
+            Run.owner_id == user.id,
+            Run.room_id.is_not(None),
+            Run.finished_at.is_not(None),
+            Run.session["mode"].as_string().in_(("solo", "team", "ask", "plan")),
+        )
+        .order_by(Run.id.desc())
+        .limit(200)
+    )
+    return [
+        {
+            "id": r.id,
+            "project": r.project_id,
+            "room": r.room_id,
+            "mode": r.session["mode"],
+            "prompt": r.prompt,
+            "base": r.session["head"],
+            "leader": r.model,
+            "status": r.status,
+            "usage": r.session.get("usage", []),
+            "verified": r.verified,
+            "seconds": round((r.finished_at - r.created_at).total_seconds(), 1),
+            "reviews": len((r.team or {}).get("reviews", [])),
+            "paths": len(r.paths),
+        }
+        for r in rows
+    ]

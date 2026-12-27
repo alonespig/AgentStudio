@@ -17,6 +17,7 @@ import {
   Sun,
   Moon,
   FolderOpen,
+  ChartNoAxesColumn,
   Boxes,
   ChevronRight,
   FolderKanban,
@@ -36,6 +37,7 @@ import { Accounts } from "./Accounts";
 import { Library } from "./Library";
 import { Projects } from "./Projects";
 import { Providers } from "./Providers";
+import { Metrics } from "./Metrics";
 
 import { fail, guard, type Meta } from "./studio";
 const Workbench = lazy(() => import("./Workbench"));
@@ -44,6 +46,7 @@ const pages = [
   { id: "agents", name: "我的 Agent", icon: Boxes },
   { id: "skills", name: "技能库", icon: PanelsTopLeft },
   { id: "models", name: "模型连接", icon: Network },
+  { id: "metrics", name: "执行对比", icon: ChartNoAxesColumn },
   { id: "accounts", name: "账号管理", icon: Users, admin: true },
   { id: "runtime", name: "运行环境", icon: SquareTerminal, admin: true },
 ];
@@ -401,6 +404,14 @@ export function Workspace({
                 <Accounts />
               ) : page.id === "runtime" && user.is_admin ? (
                 <Runtime />
+              ) : page.id === "metrics" ? (
+                <Metrics
+                  projects={projects}
+                  go={async (n) => {
+                    await refresh();
+                    go(n);
+                  }}
+                />
               ) : page.id === "models" ? (
                 <Providers />
               ) : page.id === "skills" || page.id === "agents" ? (

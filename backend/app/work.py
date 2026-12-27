@@ -48,6 +48,7 @@ class Workspace:
             room = room_for(db, run.owner_id, run.room_id)
             self.branch = branch_of(room, self.options["branch"], self.options["head"])
             self.history = (room.memory + "\n" + context(db, room)).strip()
+            self.options["context"] = self.history[-4000:]
             with repository(room) as git:
                 self.files = git.files(self.branch["head"])
                 self.base = git.files(self.branch["base"])
@@ -233,6 +234,7 @@ class Workspace:
                             **usage,
                             "actor": row["id"],
                             "model": model["model"],
+                            "vendor": model["vendor"],
                             "cost": cost if any(rates) else None,
                         }
                     )

@@ -229,6 +229,14 @@ export function Composer({
   const [actor, direct] = useState("all");
   const multi = mode === "plan" || mode === "team";
   useEffect(() => {
+    const key = "compare-" + room.id;
+    const text = sessionStorage.getItem(key);
+    if (text) {
+      type(text);
+      sessionStorage.removeItem(key);
+    }
+  }, [room.id]);
+  useEffect(() => {
     if (!seed) return;
     type(seed.text);
     const t = seed.turn;

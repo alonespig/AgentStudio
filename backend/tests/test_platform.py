@@ -547,6 +547,8 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
     branches = client.get(url).json()["branches"]
     assert len(branches) == 2 and branches[1]["state"] == "open"
     assert turn("check")["session"]["publish_head"] == branches[0]["head"]
+    samples = client.get("/api/metrics").json()
+    assert len(samples) == 3 and samples[0]["mode"] == "team"
     preview = turn("preview")
     assert preview["status"] == "succeeded"
     assert (

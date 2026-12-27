@@ -30,6 +30,7 @@ class Info(BaseModel):
 class Create(BaseModel):
     title: str = Field(default="新对话", min_length=1, max_length=100)
     fork: int | None = None
+    replay: int | None = None
     branch: str | None = None
 
 
@@ -143,10 +144,20 @@ def create(pid: int, form: Create, user: Current, db: DB):
         repo, memory = parent.repository, parent.memory
         with repository(parent) as git:
             root = git.files(parent.branches[0]["base"])
-            files = git.files(branch_of(parent, form.branch)["head"])
+            if form.replay:
+                turn = db.scalar(
+                    select(Run).where(Run.id == form.replay, Run.room_id == parent.id)
+                )
+                if not turn:
+                    raise HTTPException(404, "找不到执行记录")
+                files = git.files(turn.session["head"])
+            else:
+                files = git.files(branch_of(parent, form.branch)["head"])
         memory = (memory + "\n派生自 " + parent.title + "\n" + context(db, parent))[
             -4000:
         ]
+        if form.replay:
+            memory = turn.session.get("context", "")[-4000:]
     else:
         db.rollback()
         root = files = asyncio.run(source(repo, uid)) if repo else {}
