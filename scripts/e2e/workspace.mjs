@@ -1,0 +1,163 @@
+import { chromium } from "playwright-core";
+import crypto from "node:crypto";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { preview } from "../../frontend/node_modules/vite/dist/node/index.js";
+
+const api = process.env.E2E_API;
+assert.match(api || "", /^http:\/\/127\.0\.0\.1:\d+$/);
+const root = fileURLToPath(new URL("../../frontend/", import.meta.url));
+const server = await preview({
+  root,
+  configFile: false,
+  preview: {
+    host: "127.0.0.1",
+    port: 0,
+    strictPort: true,
+    proxy: { "/api": api },
+  },
+});
+const url = server.resolvedUrls.local[0];
+let browser;
+try {
+  browser = await chromium.launch({
+    channel: process.env.E2E_BROWSER || "chrome",
+    headless: true,
+  });
+  const errors = [];
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", (e) => errors.push(e.message));
+
+  page.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text().slice(0, 80));
+  });
+  await page.goto(url);
+  const fill = (field, value) =>
+    page.locator("input[name=" + field + "]").fill(value);
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).first().click();
+  const shot = (name) =>
+    page.screenshot({ path: "test-results/" + name + ".png" });
+  const login = async (email, pw) => {
+    await fill("email", email);
+    await fill("password", pw);
+    await click("登录");
+    const pass = crypto.randomBytes(16).toString("hex");
+    await fill("current", pw);
+    await fill("password", pass);
+    await fill("confirm", pass);
+    await click("保存并进入工作台");
+    await page.getByRole("heading", { name: "我的项目" }).waitFor();
+  };
+  await page.getByText("登录工作台").waitFor();
+
+  await login("lead@example.com", process.env.TEMP_PASS);
+
+  try {
+    await click("新对话");
+    await page.getByText("从哪里开始？").waitFor();
+    await shot("home");
+    await page
+      .locator(".inputBox textarea")
+      .fill("创建一个简单的 Python 入口文件");
+    await page.locator(".footTools input").check();
+    await page.getByTitle("发送", { exact: true }).click();
+    await page.getByText("已完成", { exact: true }).waitFor();
+    await page.locator(".tree button").first().click();
+    await page.locator(".monaco-editor").first().waitFor();
+    await page.waitForTimeout(600);
+    await shot("code");
+    await page.locator(".view-lines").first().click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.insertText("# edit");
+    await page.keyboard.press("Control+s");
+    await page.locator("[data-unsaved=false]").waitFor();
+    await page.getByTitle("分支", { exact: true }).click();
+    await page.locator(".patch").waitFor();
+    await shot("patch");
+    await page.getByTitle("手动创建子任务").click();
+    await page.locator(".job input").first().fill("编写接口");
+    await page
+      .locator(".job textarea")
+      .first()
+      .fill("实现 FastAPI 的路由并编写测试");
+    await click("添加子任务");
+    await page
+      .locator(".job")
+      .nth(1)
+      .getByPlaceholder("子任务名称")
+      .fill("测试");
+    await page.locator(".job").nth(1).locator("textarea").fill("add-test");
+    await shot("tasks");
+    await page.locator(".inputBox textarea").fill("为 Python 项目实现功能");
+    await page.getByTitle("发送", { exact: true }).click();
+    await page
+      .locator(".message")
+      .nth(1)
+      .getByText("已完成", { exact: true })
+      .waitFor();
+    await page.waitForTimeout(500);
+    if (!(await page.locator(".teamPanel").isVisible()))
+      await page.getByTitle("协作", { exact: true }).click();
+    await page.locator(".teamPanel").waitFor();
+    await shot("collaboration");
+    await page.locator(".actorLine").nth(1).click();
+    await click("查看补丁");
+    await page.locator(".actorInfo .patch").waitFor();
+    await click("依赖图");
+    await page.locator(".react-flow").waitFor();
+    await page
+      .locator(".teamPanel")
+      .getByRole("button", { name: "分工", exact: true })
+      .click();
+    await page.getByText("主审通过 · 2 个分支").waitFor();
+    await click("审查并合并");
+    assert(
+      await page
+        .getByRole("button", { name: "确认合并并运行检查" })
+        .isDisabled(),
+    );
+    await page.locator(".mergeBlock input[type=checkbox]").check();
+    await shot("merge");
+    await click("确认合并并运行检查");
+    await page
+      .locator(".message")
+      .nth(2)
+      .getByText("已完成", { exact: true })
+      .waitFor();
+    await shot("check");
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByTitle("复制任务链接").nth(1).click();
+    const href = await page.evaluate(() => navigator.clipboard.readText());
+    if (!href.startsWith(url + "#/rooms/")) throw Error("wrong url");
+    await page.goto(href);
+    await page.locator(".mergeBanner").getByText("查看检查 #3").waitFor();
+    await page.reload();
+    await page.locator(".mergeBanner").getByText("查看检查 #3").click();
+    await page.getByText("来自团队任务 #2 的合并检查").waitFor();
+    await page.getByTitle("手动创建子任务").click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTitle("收起", { exact: true }).click();
+    await shot("mobile");
+
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      390,
+    );
+    assert.deepEqual(errors, []);
+    console.log(
+      "PASS — login, edit, two-agent review, graph, merge, verification, links, mobile",
+    );
+  } catch (e) {
+    await shot("err");
+    throw e;
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

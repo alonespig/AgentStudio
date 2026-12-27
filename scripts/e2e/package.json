@@ -1,0 +1,11 @@
+{
+  "name": "agentstudio-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "python workspace.py"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

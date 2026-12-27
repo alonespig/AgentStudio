@@ -9,7 +9,12 @@ from app.work import enforce
 
 
 def records():
-    scope = {"room_id": 10, "owner_id": 11, "project_id": 8, "repository": {"sha": "abc"}}
+    scope = {
+        "room_id": 10,
+        "owner_id": 11,
+        "project_id": 8,
+        "repository": {"sha": "abc"},
+    }
     model = {"vendor": "deepseek", "model": "flash"}
     row = dict(
         id="A2",
