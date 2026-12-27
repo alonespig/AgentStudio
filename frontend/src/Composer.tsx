@@ -214,7 +214,14 @@ export function Composer({
     head =
       leader || choices.find((s) => s.endsWith("-pro")) || choices[0] || "";
   const [members, assign] = useState<string[]>([]);
-  const pool = members.length ? members : [head];
+  const flash = head.endsWith("-pro")
+    ? choices.find(
+        (v) =>
+          v === head.split("/")[0] + "/deepseek-flash" ||
+          v === head.replace(/-pro$/, "-flash"),
+      )
+    : undefined;
+  const pool = members.length ? members : [flash || head];
   const [mode, change] = useState("solo"),
     [prompt, type] = useState(""),
     [shared, allow] = useState(false),
@@ -433,7 +440,7 @@ export function Composer({
                 </label>
               ))}
               {!members.length && (
-                <small>默认复用主模型，可同时创建多个实例。</small>
+                <small>默认使用 {flash || head}，可同时创建多个实例。</small>
               )}
               {mode === "team" ? (
                 <TaskList

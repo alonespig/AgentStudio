@@ -60,7 +60,11 @@ def parse_plan(answer, pool_size, manual=False):
     for i, t in enumerate(plan.tasks, 1):
         if not t.slot:
             t.slot = (i - 1) % pool_size + 1
-        if t.slot > pool_size or "\0" in t.title + t.task:
+        if (
+            t.slot > pool_size
+            or "\\u0000" in t.model_dump_json()
+            or any(len(p) > 320 for p in t.paths)
+        ):
             raise RunError("计划包含未授权的模型或无效内容")
         if len(set(t.depends_on)) != len(t.depends_on) or any(
             d < 1 or d >= i for d in t.depends_on

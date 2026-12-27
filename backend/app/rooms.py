@@ -135,6 +135,8 @@ def create(pid: int, form: Create, user: Current, db: DB):
     )
     if not project:
         raise HTTPException(404, "项目不存在")
+    if "\0" in form.title or not form.title.strip():
+        raise HTTPException(422, "请输入有效名称")
     uid, repo = user.id, project.repository
     memory = ""
     if form.fork:
@@ -216,12 +218,16 @@ def remove(cid: int, user: Current, db: DB):
 def context(db, room):
     rows = db.scalars(
         select(Run)
-        .where(Run.room_id == room.id, Run.status == "succeeded")
+        .where(
+            Run.room_id == room.id,
+            Run.status == "succeeded",
+            Run.session["mode"].as_string().in_(("ask", "plan", "team", "solo")),
+        )
         .order_by(Run.id.desc())
         .limit(8)
     ).all()
     return "\n".join(
-        f"用户 {r.prompt[:1000]}\n执行结果 {(r.session or {}).get('answer', '')[:1500]}\n改动 {str(r.paths)[:400]}"
+        f"用户 {r.prompt[:1000]}\n用户补充 {str((r.session or {}).get('directives', []))[:1000]}\n执行结果 {(r.session or {}).get('answer', '')[:1500]}\n改动 {str(r.paths)[:400]}"
         for r in reversed(rows)
     )[-12000:]
 
@@ -330,6 +336,8 @@ def change(cid: int, form: Change, user: Current, db: DB):
         raise HTTPException(422, "内容无效")
     with repository(room, True) as git:
         files = git.files(row["head"])
+        if act == "branch" and row != main:
+            raise HTTPException(409, "请从集成分支新建子任务")
         if act == "branch":
             row = add_branch(
                 room,

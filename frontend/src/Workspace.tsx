@@ -382,7 +382,8 @@ export function Workspace({
         {room && project ? (
           <Suspense fallback={<div className="empty">打开会话…</div>}>
             <Workbench
-              key={id}
+              key={id + ":" + room.archived}
+              title={room.title}
               id={id}
               userId={user.id}
               project={project}

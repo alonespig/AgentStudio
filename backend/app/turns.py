@@ -10,7 +10,7 @@ from sqlalchemy import select
 from .auth import Current
 from .config import settings
 from .db import DB, Project, Run, RunEvent, now
-from .forge import IssueRef, resolve_issue, token
+from .forge import IssueRef, read_issues, token
 from .integrations import get_connection
 from .library import agents, catalog
 from .rooms import branch_of, idle, room_for, writable
@@ -63,7 +63,9 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
             raise RunError("会话未关联仓库")
         secret = token(user)
         db.rollback()
-        issue = resolve_issue(form.issue, original, secret)
+        issue = read_issues(original, secret, form.issue.number)["items"][0]
+        if issue["version"] != form.issue.version:
+            raise HTTPException(409, "Issue 已变化，请重新选择")
     db.refresh(user, with_for_update=True)
     if not user.active or user.must_change_password:
         raise HTTPException(403, "账号不可用")
@@ -77,10 +79,26 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
         raise HTTPException(409, "已有任务正在执行")
     project = db.get(Project, room.project_id)
     mode = form.mode
+    if "\\u0000" in form.model_dump_json():
+        raise RunError("内容包含无效字符")
     team = None
     prompt = form.prompt.strip()
     if issue:
         prompt = f"GitHub Issue #{issue['number']} · {issue['title']}\n" + prompt
+    if mode == "check" and not issue:
+        issue = next(
+            (
+                i
+                for i in db.scalars(
+                    select(Run.issue)
+                    .where(Run.room_id == cid, Run.status == "succeeded")
+                    .order_by(Run.id.desc())
+                    .limit(12)
+                )
+                if i
+            ),
+            None,
+        )
     if mode == "preview":
         lead = {"vendor": "local", "model": "Chromium"}
         prompt = "预览页面 · " + form.folder

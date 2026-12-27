@@ -356,6 +356,7 @@ function Inspector({
   );
 }
 export default function Workbench({
+  title,
   id,
   userId,
   project,
@@ -363,6 +364,7 @@ export default function Workbench({
   dark,
   fork,
 }: {
+  title: string;
   id: number;
   userId: number;
   project: Project;
@@ -484,7 +486,7 @@ export default function Workbench({
     <div className="bench">
       <header className="bar">
         <div className="tools flex">
-          <strong className="ellipsis">{room.title}</strong>
+          <strong className="ellipsis">{title}</strong>
           <button title="会话记忆" onClick={() => write(true)}>
             <NotebookPen size={16} />
           </button>
