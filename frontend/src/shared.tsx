@@ -38,18 +38,21 @@ export function Modal({
   action,
   submit,
   close,
+  disabled = false,
   children,
 }: {
   title: string;
   action: string;
   submit: (data: FormData) => Promise<void>;
   close: () => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function handle(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || disabled) return;
     setBusy(true);
     setError("");
     try {
@@ -82,7 +85,9 @@ export function Modal({
             >
               取消
             </Button>
-            <Button loading={busy}>{action}</Button>
+            <Button disabled={disabled} loading={busy}>
+              {action}
+            </Button>
           </div>
         </form>
       </Dialog.Content>

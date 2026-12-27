@@ -203,23 +203,26 @@ export function GithubAccess() {
   );
 }
 
-type RepoChoice = { name: string; private: boolean };
+export type RepoChoice = {
+  id: number;
+  name: string;
+  private: boolean;
+  description: string;
+  default_branch: string;
+};
 
-export function RepositoryFields({ project }: { project: Project }) {
-  const [url, setUrl] = useState(
-    project.repository
-      ? "https://github.com/" + project.repository.full_name
-      : "",
-  );
-  const [branch, setBranch] = useState(project.repository?.branch ?? "");
+export function useGithubRepos(enabled = true) {
   const [repos, setRepos] = useState<RepoChoice[]>([]);
   const [install, setInstall] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, reload] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     setLoading(true);
+    setInstall("");
+    setRepos([]);
     setError("");
     api<Login>("/github")
       .then(async (login) => {
@@ -237,7 +240,24 @@ export function RepositoryFields({ project }: { project: Project }) {
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [revision, enabled]);
+  return {
+    loading,
+    repos,
+    install,
+    error,
+    refresh: () => reload(revision + 1),
+  };
+}
+
+export function RepositoryFields({ project }: { project: Project }) {
+  const [url, setUrl] = useState(
+    project.repository
+      ? "https://github.com/" + project.repository.full_name
+      : "",
+  );
+  const [branch, setBranch] = useState(project.repository?.branch ?? "");
+  const { loading, repos, install, error, refresh } = useGithubRepos();
   function choose(value: string) {
     setUrl(value);
     setBranch("");
@@ -274,11 +294,7 @@ export function RepositoryFields({ project }: { project: Project }) {
               <a href={install} target="_blank" rel="noreferrer">
                 管理仓库授权 <ExternalLink size={13} />
               </a>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => reload(revision + 1)}
-              >
+              <Button type="button" variant="ghost" onClick={refresh}>
                 刷新列表
               </Button>
             </div>

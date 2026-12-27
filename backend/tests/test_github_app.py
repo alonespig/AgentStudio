@@ -113,12 +113,36 @@ def test_oauth_and_repositories(client, registered, monkeypatch):
             },
             "/user/installations/101/repositories": {
                 "repositories": [
-                    {"full_name": "demo/repo", "private": False},
-                    {"full_name": "demo/hidden", "private": True},
+                    {
+                        "id": 1,
+                        "full_name": "demo/repo",
+                        "private": False,
+                        "default_branch": "main",
+                        "description": "From GitHub",
+                    },
+                    {
+                        "id": 2,
+                        "full_name": "demo/hidden",
+                        "private": True,
+                        "default_branch": "dev",
+                    },
                     {"archived": True},
                 ]
             },
+            "/repos/demo/repo": {
+                "id": 1,
+                "full_name": "demo/repo",
+                "private": False,
+                "default_branch": "main",
+                "description": "From GitHub",
+            },
+            "/repos/demo/repo/branches/main": {
+                "commit": {"sha": "a" * 40, "commit": {"tree": {"sha": "b" * 40}}}
+            },
+            "/repos/demo/repo/git/trees/" + "b" * 40: {"tree": [], "truncated": False},
         }
+        if path.endswith("/branches/missing"):
+            return httpx.Response(404, request=httpx.Request("GET", path))
         return httpx.Response(200, json=rows[path], request=httpx.Request("GET", path))
 
     def intercept(self, request):
@@ -140,12 +164,39 @@ def test_oauth_and_repositories(client, registered, monkeypatch):
         "install_url": "https://github.com/apps/studio/installations/new",
     }
     assert client.get("/api/github/repositories").json() == [
-        {"name": "demo/hidden", "private": True},
-        {"name": "demo/repo", "private": False},
+        {
+            "id": 2,
+            "name": "demo/hidden",
+            "private": True,
+            "description": "",
+            "default_branch": "dev",
+        },
+        {
+            "id": 1,
+            "name": "demo/repo",
+            "private": False,
+            "description": "From GitHub",
+            "default_branch": "main",
+        },
     ]
+    url = "/api/projects/import"
+    form = {"repository_id": 1, "name": "local name", "description": "my local note"}
+    assert client.post(url, json={**form, "repository_id": 55}).status_code == 403
+    assert client.post(url, json={**form, "branch": "missing"}).status_code == 404
+    assert client.get("/api/projects").json() == []
+    result = client.post(url, json=form)
+    assert result.status_code == 201
+    project = result.json()
+    assert project["description"] == "my local note"
+    assert project["repository"]["description"] == "From GitHub"
+    assert project["repository"]["branch"] == "main"
+    assert project["repository"]["sha"] == "a" * 40
+    assert client.post(url, json=form).status_code == 409
+    assert len(client.get("/api/projects").json()) == 1
     assert "fake-" not in registered.scalar(select(User.github_key))
     assert registered.scalar(select(LoginSession.github_flow)) is None
     assert client.delete("/api/github").status_code == 200
+    assert client.post(url, json=form).status_code == 409
     assert client.get("/api/github/repositories").status_code == 409
 
 

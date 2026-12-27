@@ -89,6 +89,7 @@ def import_public_repo(
             return {
                 "id": repo["id"],
                 "private": repo["private"],
+                "description": (repo.get("description") or "")[:500],
                 "full_name": repo["full_name"],
                 "branch": ref,
                 "sha": sha,

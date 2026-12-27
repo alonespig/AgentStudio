@@ -47,6 +47,49 @@
   border: 1px solid var(--gray-7);
   border-radius: var(--radius-2);
 }
+.importSource {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.repoActions,
+.repoSummary span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.repoActions {
+  gap: 16px;
+  padding-right: 5px;
+}
+.repoActions label {
+  margin-right: auto;
+}
+.repoActions a {
+  font-size: 13px;
+  color: var(--indigo-11);
+}
+.repoSummary {
+  font-size: 13px;
+  color: var(--gray-11);
+}
+.repoSummary p,
+.importSource > p {
+  margin: 4px 0 0;
+}
+.importFields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.projectNote {
+  white-space: pre-wrap;
+}
+@media (max-width: 480px) {
+  .importFields {
+    grid-template-columns: 1fr;
+  }
+}
 .repoSelect:focus-visible {
   outline: 2px solid var(--accent-8);
 }

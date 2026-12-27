@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { Badge, Button, Checkbox, TextArea, TextField } from "@radix-ui/themes";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  SegmentedControl,
+  TextArea,
+  TextField,
+} from "@radix-ui/themes";
 import {
   FolderGit2,
   Github,
+  GitBranch,
+  RefreshCw,
   File,
   Folder,
   Plus,
@@ -15,7 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Skill, type Project } from "./api";
-import { GithubAccess, RepositoryFields } from "./GitHub";
+import { GithubAccess, RepositoryFields, useGithubRepos } from "./GitHub";
 import { RunStudio } from "./RunStudio";
 import { Modal, useRows } from "./shared";
 
@@ -38,22 +47,36 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
   }
   const [query, search] = useState("");
   const filtered = items.filter((p) =>
-    p.name.toLowerCase().includes(query.toLowerCase().trim()),
+    [
+      p.name,
+      p.description,
+      p.repository?.full_name,
+      p.repository?.description,
+    ].some((text) => text?.toLowerCase().includes(query.toLowerCase().trim())),
   );
   async function save(data: FormData) {
+    const importing = !edit && data.has("repository_id");
     const record = await api<Project>(
-      edit ? "/projects/" + edit.id : "/projects",
+      edit
+        ? "/projects/" + edit.id
+        : importing
+          ? "/projects/import"
+          : "/projects",
       {
         name: data.get("name"),
         description: data.get("description"),
         skills: data.getAll("skills"),
+        ...(importing && {
+          repository_id: Number(data.get("repository_id")),
+          branch: data.get("branch"),
+        }),
       },
       edit ? "PUT" : "POST",
     );
     setItems([record, ...items.filter((p) => p.id !== record.id)]);
     setEdit(undefined);
     search("");
-    toast.success("项目已保存");
+    toast.success(importing ? "已从 GitHub 导入项目" : "项目已保存");
   }
   const empty = <p>服务端未发现已批准的前端 Skills。请检查 SKILLS_DIR。</p>;
   if (current)
@@ -118,7 +141,7 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
               <FolderGit2 size={54} strokeWidth={1.4} />
             </div>
             <h2>还没有项目</h2>
-            <p>新建项目后，可以为它选择一组开发技能。</p>
+            <p>点击「新建项目」，从 GitHub 导入仓库或手动创建。</p>
           </div>
         ) : (
           <>
@@ -147,7 +170,15 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
                       </div>
                       <div className="grow">
                         <strong>{p.name}</strong>
-                        <p>{p.description || "暂无描述"}</p>
+                        {p.repository?.description && (
+                          <p>{p.repository.description}</p>
+                        )}
+                        {p.description && (
+                          <p className="projectNote">{p.description}</p>
+                        )}
+                        {!p.description && !p.repository?.description && (
+                          <p>暂无备注</p>
+                        )}
                         {p.skills.map((id) => (
                           <Badge key={id}>
                             {skills.items.find((s) => s.id === id)?.title || id}
@@ -242,32 +273,11 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
         </Modal>
       )}
       {edit !== undefined && (
-        <Modal
-          title={edit ? "编辑项目" : "新建项目"}
-          action={edit ? "保存修改" : "创建项目"}
-          submit={save}
+        <ProjectEditor
+          project={edit}
+          save={save}
           close={() => setEdit(undefined)}
         >
-          <label>
-            项目名称
-            <TextField.Root
-              name="name"
-              size="3"
-              placeholder="例如，订单管理系统"
-              defaultValue={edit?.name}
-              required
-              maxLength={80}
-            />
-          </label>
-          <label>
-            项目描述（选填）
-            <TextArea
-              name="description"
-              rows={3}
-              maxLength={300}
-              defaultValue={edit?.description}
-            />
-          </label>
           <fieldset>
             <legend>前端技能</legend>
             {skills.state ||
@@ -284,8 +294,157 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
                     </label>
                   )))}
           </fieldset>
-        </Modal>
+        </ProjectEditor>
       )}
     </>
+  );
+}
+
+function ProjectEditor({
+  project,
+  save,
+  close,
+  children,
+}: {
+  project: Project | null;
+  save: (data: FormData) => Promise<void>;
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  const [mode, setMode] = useState(project ? "manual" : "github");
+  const [selected, select] = useState<number>();
+  const [name, setName] = useState<string>();
+  const [manualName, setManualName] = useState(project?.name ?? "");
+  const [branch, setBranch] = useState<string>();
+  const importing = mode === "github";
+  const { repos, install, loading, error, refresh } = useGithubRepos(importing);
+  const repo = repos.find(
+    (r) =>
+      r.id === (selected ?? (repos.length === 1 ? repos[0].id : undefined)),
+  );
+  function choose(id: number) {
+    select(id);
+    setName(undefined);
+    setBranch(undefined);
+  }
+  return (
+    <Modal
+      title={project ? "编辑项目" : "新建项目"}
+      action={project ? "保存修改" : importing ? "导入项目" : "创建项目"}
+      disabled={importing && (!repo || loading || !!error)}
+      submit={save}
+      close={close}
+    >
+      {!project && (
+        <SegmentedControl.Root size="3" value={mode} onValueChange={setMode}>
+          <SegmentedControl.Item value="github">
+            <Github size={16} /> 从 GitHub 导入
+          </SegmentedControl.Item>
+          <SegmentedControl.Item value="manual">手动创建</SegmentedControl.Item>
+        </SegmentedControl.Root>
+      )}
+      {importing && (
+        <div className="importSource">
+          <div className="repoActions">
+            <label htmlFor="importRepo">GitHub 仓库</label>
+            {install && (
+              <a href={install} target="_blank" rel="noreferrer">
+                管理授权
+              </a>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={refresh}
+              disabled={loading}
+            >
+              <RefreshCw size={13} />
+              刷新
+            </Button>
+          </div>
+          {loading ? (
+            <small>正在获取已授权的仓库…</small>
+          ) : error ? (
+            <div role="alert">{error}</div>
+          ) : !install ? (
+            <p>请先在「我的项目」中点击「GitHub 授权」，绑定 GitHub App。</p>
+          ) : !repos.length ? (
+            <p>暂无可导入的仓库。请在 GitHub 授权仓库后刷新。</p>
+          ) : (
+            <select
+              id="importRepo"
+              name="repository_id"
+              className="repoSelect"
+              value={repo?.id ?? ""}
+              required
+              onChange={(e) => choose(Number(e.target.value))}
+            >
+              <option value="" disabled>
+                选择已授权的仓库
+              </option>
+              {repos.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} · {r.private ? "私有" : "公开"}
+                </option>
+              ))}
+            </select>
+          )}
+          {repo && (
+            <div className="repoSummary">
+              <span>
+                <GitBranch size={14} /> 默认分支 {repo.default_branch}
+              </span>
+              {repo.description && <p>{repo.description}</p>}
+            </div>
+          )}
+        </div>
+      )}
+      {(!importing || repo) && (
+        <div className={importing ? "importFields" : ""}>
+          <label>
+            项目名称
+            <TextField.Root
+              name="name"
+              size="3"
+              required
+              maxLength={80}
+              placeholder="例如，订单管理系统"
+              value={
+                importing
+                  ? (name ?? repo?.name.split("/")[1].slice(0, 80) ?? "")
+                  : manualName
+              }
+              onChange={(e) =>
+                (importing ? setName : setManualName)(e.target.value)
+              }
+            />
+          </label>
+          {importing && (
+            <label>
+              导入分支
+              <TextField.Root
+                name="branch"
+                size="3"
+                value={branch ?? repo?.default_branch ?? ""}
+                maxLength={240}
+                placeholder="默认分支"
+                onChange={(e) => setBranch(e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+      )}
+      <label>
+        项目备注（选填）
+        <TextArea
+          name="description"
+          rows={2}
+          maxLength={300}
+          defaultValue={project?.description}
+          placeholder="仅在 AgentStudio 中保存，不会写回 GitHub"
+        />
+      </label>
+      {children}
+    </Modal>
   );
 }

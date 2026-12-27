@@ -10,10 +10,10 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from .auth import Admin, Current, router
-from .db import DB, Project
+from .db import DB, GitHubApp, Project
 from .delivery import router as delivery
+from .forge import authorized_repositories, token
 from .forge import router as forge
-from .forge import token
 from .github import import_public_repo
 from .github_app import PREFIX
 from .github_app import router as github_app
@@ -85,6 +85,11 @@ class ProjectInfo(ProjectInput):
     created_at: datetime
 
 
+class GithubImport(ProjectInput):
+    repository_id: int = Field(gt=0, strict=True)
+    branch: str = Field(default="", max_length=240)
+
+
 @app.get("/api/projects", response_model=list[ProjectInfo])
 def projects(user: Current, db: DB):
     return db.scalars(
@@ -96,12 +101,54 @@ def projects(user: Current, db: DB):
 def new_project(form: ProjectInput, user: Current, db: DB):
     validate_skills(form.skills)
     project = Project(owner_id=user.id, **form.model_dump())
+    return save_project(db, project)
+
+
+@app.post("/api/projects/import", response_model=ProjectInfo, status_code=201)
+def import_project(form: GithubImport, user: Current, db: DB):
+    validate_skills(form.skills)
+    if not (user.github_key or "").startswith(PREFIX):
+        raise HTTPException(409, "请先通过 GitHub App 绑定账号")
+    secret = token(user)
+    app_id = db.scalar(select(GitHubApp.id))
+    owner, login = user.id, user.github_login
+    db.rollback()
+    repos = authorized_repositories(secret, app_id)
+    choice = next((r for r in repos if r["id"] == form.repository_id), None)
+    if not choice:
+        raise HTTPException(403, "该仓库未授权，请刷新仓库列表")
+    meta = import_public_repo(
+        "https://github.com/" + choice["name"], form.branch, secret, via_app=True
+    )
+    if meta["id"] != choice["id"] or meta["private"] != choice["private"]:
+        raise HTTPException(409, "仓库信息已变化，请刷新后重试")
+    db.refresh(user, with_for_update=True)
+    if (
+        not user.active
+        or user.must_change_password
+        or user.github_login != login
+        or not (user.github_key or "").startswith(PREFIX)
+    ):
+        raise HTTPException(409, "账号授权已变化，请重新导入")
+    return save_project(
+        db,
+        Project(
+            owner_id=owner,
+            repository=meta,
+            name=form.name,
+            description=form.description,
+            skills=form.skills,
+        ),
+    )
+
+
+def save_project(db, project):
     db.add(project)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "项目名称已存在") from None
+        raise HTTPException(409, "项目名称已存在，请修改名称后重试") from None
     return project
 
 

@@ -77,6 +77,10 @@ def repositories(user: Current, db: DB):
     secret = token(user)
     app_id = db.scalar(select(GitHubApp.id))
     db.rollback()
+    return authorized_repositories(secret, app_id)
+
+
+def authorized_repositories(secret, app_id):
     items = {}
     with github(secret) as client:
         # Only enumerate installations granted to this user and this app.
@@ -95,7 +99,13 @@ def repositories(user: Current, db: DB):
                 if not repo.get("archived") and not repo.get("disabled"):
                     name = repo["full_name"]
                     repo_path(name)
-                    items[name] = {"name": name, "private": bool(repo["private"])}
+                    items[name] = {
+                        "id": repo["id"],
+                        "name": name,
+                        "private": bool(repo["private"]),
+                        "description": (repo.get("description") or "")[:500],
+                        "default_branch": repo["default_branch"],
+                    }
                 if len(items) >= 1000:
                     return sorted(items.values(), key=lambda row: row["name"].lower())
     return sorted(items.values(), key=lambda row: row["name"].lower())
