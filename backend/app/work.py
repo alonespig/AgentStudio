@@ -212,7 +212,8 @@ class Workspace:
                 "names": sorted(names),
                 "model": model["model"],
                 "prompt": prompt,
-                "tools": profile.get("tools", True),
+                "tools": profile.get("tools", True)
+                and not (row["id"] == "audit" and row.get("inline_review")),
             }
             host = Sandbox(self.run.id, track, self.env)
             host.steering = self.channels[row["id"]] = asyncio.Queue()
