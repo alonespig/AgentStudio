@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import re
+import sys
 from contextlib import suppress
 from uuid import uuid4
 
@@ -105,11 +106,20 @@ def host_cli():
     ]
 
 
+def rootless_command():
+    if settings.studio_ssh:
+        return ["python3", "agentstudio/rootless.py"]
+    folder = settings.studio_rootless_dir
+    if not folder or not folder.is_absolute():
+        raise RunError("请设置本地 gVisor 目录 STUDIO_ROOTLESS_DIR")
+    return [sys.executable, str(folder / "rootless.py")]
+
+
 async def stop_container(name):
     proc = await asyncio.create_subprocess_exec(
         *host_cli(),
         *(
-            ["python3", "agentstudio/rootless.py", "stop"]
+            [*rootless_command(), "stop"]
             if settings.studio_runtime == "rootless"
             else ["docker", "rm", "-f"]
         ),
@@ -138,7 +148,6 @@ class Sandbox:
     async def run(self, job, vendor="", key=""):
         if (
             settings.studio_runtime not in ("", "runsc", "rootless")
-            or (settings.studio_runtime == "rootless" and not settings.studio_ssh)
             or not str(self.run_id).isdecimal()
         ):
             raise RunError("运行时配置无效")
@@ -153,8 +162,7 @@ class Sandbox:
         name = "agentstudio-" + uuid4().hex
         command = (
             [
-                "python3",
-                "agentstudio/rootless.py",
+                *rootless_command(),
                 "run",
                 name,
                 *([layer["key"]] if layer else []),

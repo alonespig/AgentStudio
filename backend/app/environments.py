@@ -185,11 +185,15 @@ def plan(files, scope):
 
 async def prepare(raw, host):
     mode = settings.studio_runtime or "docker"
-    command = (
-        [*host, "python3", "agentstudio/cache.py", mode]
-        if host
-        else [sys.executable, str(HELPER), mode, "--local"]
-    )
+    if host:
+        command = [*host, "python3", "agentstudio/cache.py", mode]
+    elif mode == "rootless":
+        folder = settings.studio_rootless_dir
+        if not folder or not folder.is_absolute():
+            raise RunError("请设置本地 gVisor 目录 STUDIO_ROOTLESS_DIR")
+        command = [sys.executable, str(folder / "cache.py"), mode]
+    else:
+        command = [sys.executable, str(HELPER), mode, "--local"]
     proc = await asyncio.create_subprocess_exec(
         *command,
         stdin=asyncio.subprocess.PIPE,

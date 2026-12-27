@@ -338,7 +338,9 @@ def test_queue_cancel_replay(client):
     )
 
 
-def test_team_settings(client):
+@pytest.mark.parametrize("limit", [1, 2])
+def test_team_settings(client, monkeypatch, limit):
+    monkeypatch.setattr(settings, "studio_team_limit", limit)
     initialize(client)
     pid = client.post("/api/projects", json={"name": "parallel"}).json()["id"]
     uri = f"/api/projects/{pid}/runs"
@@ -357,7 +359,7 @@ def test_team_settings(client):
         == 422
     )
     run = client.post(uri, json={"vendor": "fixture", "team": {}}).json()
-    assert run["team"]["limit"] == 2 and run["team"]["agents"] == []
+    assert run["team"]["limit"] == limit and run["team"]["agents"] == []
     path = f"/api/runs/{run['id']}"
     assert client.get(path + "/patch?agent=A1").status_code == 404
     assert client.post(path + "/cancel").json()["team"]["phase"] == "cancelled"

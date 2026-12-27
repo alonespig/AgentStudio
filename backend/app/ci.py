@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .checks import clean
+from .config import settings
 from .db import Run, RunEvent, User, engine, now
 from .delivery import same_project
 from .forge import call, github, repo_path, token, verify_repo
@@ -218,7 +219,12 @@ def enqueue(db, run, ci):
         return
     repo = {**run.repository, "sha": d["result"]["commit"]}
     team = (
-        {"pool": run.team["pool"], "limit": 2, "phase": "queued", "agents": []}
+        {
+            "pool": run.team["pool"],
+            "limit": settings.studio_team_limit,
+            "phase": "queued",
+            "agents": [],
+        }
         if run.team
         else None
     )

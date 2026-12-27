@@ -3,6 +3,7 @@ import io
 import json
 import os
 import secrets
+import sys
 from zipfile import ZipFile
 
 import httpx
@@ -38,6 +39,17 @@ def test_unsafe_archive(name):
         unpack_public(archive(name))
     with pytest.raises(RunError):
         validate_files({name: b64(b"bad")})
+
+
+def test_rootless_target(monkeypatch, tmp_path):
+    monkeypatch.setattr(sandbox.settings, "studio_ssh", "")
+    monkeypatch.setattr(sandbox.settings, "studio_rootless_dir", None)
+    with pytest.raises(RunError, match="STUDIO_ROOTLESS_DIR"):
+        sandbox.rootless_command()
+    monkeypatch.setattr(sandbox.settings, "studio_rootless_dir", tmp_path)
+    assert sandbox.rootless_command() == [sys.executable, str(tmp_path / "rootless.py")]
+    monkeypatch.setattr(sandbox.settings, "studio_ssh", "developer@ubuntu")
+    assert sandbox.rootless_command() == ["python3", "agentstudio/rootless.py"]
 
 
 def test_model_restricted():

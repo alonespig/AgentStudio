@@ -176,6 +176,7 @@ async def route_repair(repair, leader, root, invoke, pool):
 
 async def collaborate(run, keys, emit, patches):
     team = run.team
+    team["limit"] = min(team["limit"], settings.studio_team_limit)
     repair = getattr(run, "repair", None)
     run.checks = {}
     team.update(reviews=[], max_rework=MAX_REWORK)

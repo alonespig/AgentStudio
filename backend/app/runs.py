@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from .auth import Current, session_user
+from .config import settings
 from .db import DB, Project, Run, RunEvent, User, now
 from .fixture import DEMO_TASK
 from .forge import IssueRef, digest, resolve_issue, token
@@ -154,7 +155,12 @@ def submit(project_id: int, form: Submission, user: Current, db: DB):
                     or choice["model"] not in conn.models
                 ):
                     raise HTTPException(422, "子模型不在当前账号已验证的连接中")
-        team = {"pool": pool, "limit": 2, "phase": "queued", "agents": []}
+        team = {
+            "pool": pool,
+            "limit": settings.studio_team_limit,
+            "phase": "queued",
+            "agents": [],
+        }
     run = Run(
         team=team,
         issue=issue,

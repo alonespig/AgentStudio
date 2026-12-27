@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     studio_ssh: str = ""
     studio_runtime: str = ""
+    studio_team_limit: int = Field(default=2, ge=1, le=2)
+    studio_rootless_dir: Path | None = None
     codex_bin: str = "codex"
 
 

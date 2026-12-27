@@ -1,0 +1,32 @@
+# Overlay for a single shared host. Use with compose.yaml and compose.worker.yaml.
+name: agentstudio-test
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "8m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *service
+    cpus: 0.4
+    mem_limit: 320m
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=35"]
+  api:
+    <<: *service
+    image: agentstudio-test-api:${STUDIO_RELEASE:?Set the release ID}
+    cpus: 0.6
+    mem_limit: 384m
+    environment:
+      COOKIE_SECURE: "true"
+      PROVIDER_KEY: ${PROVIDER_KEY:?Missing encryption key}
+      STUDIO_TEAM_LIMIT: "1"
+  web:
+    <<: *service
+    image: agentstudio-test-web:${STUDIO_RELEASE:?Set the release ID}
+    cpus: 0.2
+    mem_limit: 64m
+    environment:
+      NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"

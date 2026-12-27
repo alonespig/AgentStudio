@@ -1,0 +1,18 @@
+[Unit]
+Description=AgentStudio isolated task worker
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/agentstudio/current/backend
+EnvironmentFile=%h/config/worker.env
+Environment=PATH=/opt/agentstudio/bin:/usr/bin:/bin
+Environment=STUDIO_RUNTIME=rootless STUDIO_TEAM_LIMIT=1 STUDIO_SSH=
+Environment=STUDIO_ROOTLESS_DIR=%h/sandbox SKILLS_DIR=/opt/agentstudio/skills
+ExecStart=/opt/agentstudio/python/bin/python -B -m app.worker
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
