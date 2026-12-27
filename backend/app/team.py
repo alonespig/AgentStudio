@@ -251,8 +251,9 @@ async def collaborate(run, keys, emit, patches):
             "depends_on": deps,
             "status": "waiting",
             "task": task,
-            "paths": [],
             **choice,
+            "role_paths": choice.get("paths", []),
+            "paths": [],
         }
         team["agents"].append(row)
         return row
@@ -278,10 +279,15 @@ async def collaborate(run, keys, emit, patches):
                 "names": list(run.skills) if actor not in ("lead", "audit") else [],
                 "prompt": prompt,
                 "model": mode if demo else row["model"],
+                "tools": row.get("tools", True),
             },
             row["vendor"],
             keys[row["vendor"]],
         )
+        if repair:
+            from .work import enforce
+
+            enforce(row, row, files, result["files"])
         if (
             demo
             and actor not in ("lead", "audit")
@@ -307,6 +313,8 @@ async def collaborate(run, keys, emit, patches):
         [],
         run.prompt,
     )
+    if repair:
+        leader["tools"] = repair.get("leader_tools", True)
     start(leader)
     try:
         if team.get("manual"):
@@ -345,6 +353,13 @@ async def collaborate(run, keys, emit, patches):
         )
         if workspace:
             agents[i].update(task_paths=t.paths, task_skills=t.skills)
+        elif repair:
+            original = next(a for a in repair["agents"] if a["id"] == f"A{i}")
+            agents[i].update(
+                role_paths=original.get("role_paths", []),
+                task_paths=original.get("task_paths", []),
+                tools=original.get("tools", True),
+            )
     if workspace:
         workspace.prepare(tasks, agents, ancestors)
     emit("status", f"已创建 {len(tasks)} 个子 Agent，最多并行 {team['limit']} 个")
@@ -352,6 +367,7 @@ async def collaborate(run, keys, emit, patches):
     team["audit"] = {
         "id": "audit",
         "title": "主 Agent 审查",
+        "tools": leader.get("tools", True),
         "task": "审查候选补丁与验收结果，发现问题时退回责任任务。",
         "depends_on": [
             i for i in agents if not any(i in deps for deps in ancestors.values())
@@ -383,6 +399,10 @@ async def collaborate(run, keys, emit, patches):
             else:
                 mandate = "仅负责所分配的部分，在当前工作区直接修改文件并执行可用的验证，不要提交。"
             prompt = f"项目需求\n{run.prompt}\n分配给你的任务\n{t.task}\n{mandate}\n环境断网，已包含依赖任务的改动。"
+            if repair:
+                for rules in [row.get("role_paths"), row.get("task_paths")]:
+                    if rules:
+                        prompt += "\n允许修改范围 " + ", ".join(rules)
             findings = {
                 f"A{dep}": agents[dep]["validation"]
                 for dep in sorted(ancestors[i])

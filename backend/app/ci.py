@@ -163,14 +163,47 @@ def inspect_actions(repo, delivery, secret):
         return {"state": "passed" if passed else "incomplete", "runs": runs}
 
 
-def repair_plan(run, ci):
+def original_team(db, run):
+    """Resolve only the exact source of an approved, merged workspace check."""
+    session = getattr(run, "session", None) or {}
+    if not session.get("source_run"):
+        return run
+    source = db.get(Run, session["source_run"])
+    if (
+        not source
+        or not run.room_id
+        or source.room_id != run.room_id
+        or source.owner_id != run.owner_id
+        or source.project_id != run.project_id
+        or source.repository != run.repository
+        or source.status != "succeeded"
+        or not source.team
+        or not source.session
+        or source.team.get("audit", {}).get("status") != "succeeded"
+    ):
+        raise RunError("无法核实合并前的团队任务")
+    integration = source.session.get("integration") or {}
+    if (
+        integration.get("check") != run.id
+        or not session.get("publish_head")
+        or integration.get("sha") != session["publish_head"]
+    ):
+        raise RunError("合并提交与交付检查不匹配")
+    return source
+
+
+def repair_plan(run, ci, source=None):
+    source = source or run
     previous = run.repair or {}
     d = run.delivery
     by_id = {row["id"]: dict(row) for row in previous.get("agents", [])}
-    for row in (run.team or {}).get("agents", []):
+    for row in (source.team or {}).get("agents", []):
         if row.get("read_only") or not re.fullmatch("A[1-6]", row["id"]):
             continue
         info = {k: row[k] for k in ("id", "title", "task", "vendor", "model")}
+        for key in ("role_paths", "task_paths", "tools"):
+            if key in row:
+                info[key] = row[key]
         info["paths"] = sorted(
             set(row["paths"] + by_id.get(row["id"], {}).get("paths", []))
         )
@@ -186,6 +219,10 @@ def repair_plan(run, ci):
     owners = [i for i, a in by_id.items() if paths.intersection(a["paths"])]
     return {
         "round": previous.get("round", 0) + 1,
+        "leader_tools": previous.get(
+            "leader_tools",
+            (getattr(source, "session", None) or {}).get("lead", {}).get("tools", True),
+        ),
         "parent": run.id,
         "original": previous.get("original", run.repository),
         "head": d["head"],
@@ -203,11 +240,12 @@ def enqueue(db, run, ci):
     if not d.get("auto_repair"):
         ci["message"] = "本次发布未启用自动返工"
         return
-    repair = repair_plan(run, ci)
+    source = original_team(db, run)
+    repair = repair_plan(run, ci, source)
     if repair["round"] > MAX_ROUNDS:
         ci["message"] = "已达到 2 轮 CI 返工上限，请人工排查"
         return
-    if run.team and not repair["agents"]:
+    if source.team and not repair["agents"]:
         ci["message"] = "缺少原开发任务记录，请人工排查"
         return
     if db.scalar(
@@ -220,12 +258,15 @@ def enqueue(db, run, ci):
     repo = {**run.repository, "sha": d["result"]["commit"]}
     team = (
         {
-            "pool": run.team["pool"],
+            "pool": [
+                {key: member[key] for key in ("vendor", "model")}
+                for member in source.team["pool"]
+            ],
             "limit": settings.studio_team_limit,
             "phase": "queued",
             "agents": [],
         }
-        if run.team
+        if source.team
         else None
     )
     child = Run(
@@ -237,7 +278,7 @@ def enqueue(db, run, ci):
         issue=run.issue,
         vendor=run.vendor,
         model=run.model,
-        prompt=run.prompt,
+        prompt=source.prompt,
         skills=run.skills,
     )
     db.add(child)

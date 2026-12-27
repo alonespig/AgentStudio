@@ -41,7 +41,10 @@ def enforce(profile, row, before, after):
     changed = [p for p in before.keys() | after.keys() if before.get(p) != after.get(p)]
     if changed and (profile.get("readonly") or row.get("read_only")):
         raise RunError("只读角色修改了文件，已丢弃输出")
-    for rules in (profile.get("paths"), row.get("task_paths")):
+    for rules in (
+        profile.get("role_paths", profile.get("paths")),
+        row.get("task_paths"),
+    ):
         if rules and any(not any(matches(p, rule) for rule in rules) for p in changed):
             raise RunError("修改超出了允许的路径范围，已丢弃输出")
 
@@ -169,7 +172,10 @@ class Workspace:
         )
         if profile.get("readonly") or row.get("read_only"):
             prompt += "\n只读任务，禁止修改文件。"
-        for rules in [profile.get("paths"), row.get("task_paths")]:
+        for rules in [
+            profile.get("role_paths", profile.get("paths")),
+            row.get("task_paths"),
+        ]:
             if rules:
                 prompt += "\n允许修改范围 " + ", ".join(rules)
         models = [profile] * (1 + profile.get("retries", 0))
