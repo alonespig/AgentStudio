@@ -160,7 +160,7 @@ class Store:
 
     def merge(self, base, target, other, resolutions):
         root = self.files(base)
-        files = self.files(target)
+        files = target.copy() if isinstance(target, dict) else self.files(target)
         theirs = self.files(other)
         conflicts = {}
         for path in sorted(root.keys() | theirs.keys()):

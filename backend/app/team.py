@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .config import settings
 from .db import now
 from .environments import Environment
+from .forge import digest
 from .review import MAX_REWORK, inspect_candidate
 from .sandbox import Sandbox, compare, finalize
 from .snapshots import RunError, load_skills, source, validate_files
@@ -498,8 +499,9 @@ async def collaborate(run, keys, emit, patches):
         if not requests:
             team["phase"] = "merging"
             if workspace:
+                run.session["candidate_digest"] = digest(after)
                 run.session["answer"] = (
-                    team["reviews"][-1]["summary"] + " 请审查各分支后合并。"
+                    team["reviews"][-1]["summary"] + " 可在协作面板审查并合并。"
                 )
             emit("status", "主 Agent 审查通过，已生成候选补丁")
             return result

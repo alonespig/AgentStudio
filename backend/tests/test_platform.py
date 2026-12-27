@@ -547,6 +547,29 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
     branches = client.get(url).json()["branches"]
     assert len(branches) == 2 and branches[1]["state"] == "open"
     assert turn("check")["session"]["publish_head"] == branches[0]["head"]
+    merge = f"/api/runs/{team['id']}/integrate"
+    consent = {
+        "confirm": True,
+        "target": branches[0]["head"],
+        "fingerprint": team["fingerprint"],
+    }
+    assert client.post(merge, json={**consent, "confirm": False}).status_code == 422
+    assert (
+        client.post(merge, json={**consent, "fingerprint": "a" * 64}).status_code == 409
+    )
+    assert client.get(url).json()["branches"] == branches
+    checking = client.post(merge, json=consent)
+    assert checking.status_code == 202, checking.text
+    assert client.post(merge, json=consent).json()["id"] == checking.json()["id"]
+    merged = client.get(url).json()["branches"]
+    assert merged[1]["state"] == "merged"
+    assert (
+        merged[1]["merged"] == merged[0]["head"] == checking.json()["session"]["head"]
+    )
+    asyncio.run(worker.process(worker.claim()))
+    report = client.get("/api/runs/" + str(checking.json()["id"])).json()
+    assert report["session"]["publish_head"] == merged[0]["head"]
+    assert report["session"]["source_run"] == team["id"]
     samples = client.get("/api/metrics").json()
     assert len(samples) == 3 and samples[0]["mode"] == "team"
     preview = turn("preview")

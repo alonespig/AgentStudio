@@ -17,6 +17,7 @@ from .forge import router as forge
 from .github import import_public_repo
 from .github_app import PREFIX
 from .github_app import router as github_app
+from .integration import router as integration
 from .integrations import router as integrations
 from .library import catalog
 from .library import router as library
@@ -31,6 +32,7 @@ app.include_router(runs, prefix="/api")
 app.include_router(turns, prefix="/api")
 app.include_router(rooms, prefix="/api")
 app.include_router(library, prefix="/api")
+app.include_router(integration, prefix="/api")
 
 
 @app.exception_handler(RunError)
