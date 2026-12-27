@@ -35,6 +35,7 @@ def client(monkeypatch):
             "github_apps",
             "projects",
             "providers",
+            "rooms",
             "runs",
             "run_events",
         ):
@@ -366,3 +367,62 @@ def test_team_settings(client, monkeypatch, limit):
     assert client.post(path + "/cancel").json()["team"]["phase"] == "cancelled"
     stream = client.get(path + "/events").text
     assert "event: team" in stream and "event: end" in stream
+
+
+def make_room(client):
+    initialize(client)
+    pid = client.post("/api/projects", json={"name": "workspace"}).json()["id"]
+    cid = client.post(f"/api/projects/{pid}/rooms", json={}).json()["id"]
+    return f"/api/rooms/{cid}", pid
+
+
+def test_workspace(client):
+    url, pid = make_room(client)
+
+    def edit(row, action, status=200, **extra):
+        r = client.post(
+            url + "/changes",
+            json=dict(branch=row["name"], head=row["head"], action=action, **extra),
+        )
+        assert r.status_code == status, r.text
+        return r.json()
+
+    main = client.get(url).json()["branches"][0]
+    first = edit(main, "write", path="src/文.txt", value="original")
+    edit(main, "write", 409, path="changed")
+    edit(first, "write", 422, path="../escape")
+    sub = edit(first, "branch", value="修改")
+    sub = edit(sub, "write", path="src/文.txt", value="other")
+    current = edit(first, "write", path="src/文.txt", value="current")
+    check = client.get(url + "/diff", params={"branch": sub["name"]}).json()
+    assert "src/文.txt" in check["conflicts"]
+    target = current["head"]
+    edit(sub, "merge", 409, target=target)
+    edit(sub, "review", target=target)
+    edit(sub, "merge", 409, target=target)
+    edit(sub, "merge", target=target, resolutions={"src/文.txt": "b2s="})
+    merged = client.get(url).json()["branches"][0]
+    assert (
+        client.get(
+            url + "/file",
+            params={
+                "branch": merged["name"],
+                "head": merged["head"],
+                "path": "src/文.txt",
+            },
+        ).json()["text"]
+        == "ok"
+    )
+    restored = edit(merged, "restore", value=main["head"])
+    assert restored["head"] != main["head"]
+    assert client.get(url).json()["files"] == []
+    assert client.get(url + "/bundle").content.startswith(b"# v")
+    assert (
+        client.post(
+            f"/api/projects/{pid}/rooms", json={"fork": int(url.split("/")[-1])}
+        ).status_code
+        == 201
+    )
+    assert client.delete(url).status_code == 409
+    assert client.patch(url, json={"archived": True}).status_code == 200
+    assert client.delete(url).status_code == 204

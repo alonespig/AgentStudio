@@ -87,11 +87,30 @@ class Provider(Base):
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Room(Base):
+    __tablename__ = "rooms"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str]
+    repository: Mapped[dict | None] = mapped_column(JSON)
+    pinned: Mapped[bool] = mapped_column(default=False)
+    archived: Mapped[bool] = mapped_column(default=False)
+    memory: Mapped[str] = mapped_column(default="")
+    updated: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    branches: Mapped[list] = mapped_column(JSON, default=list)
+    bundle: Mapped[bytes] = mapped_column(deferred=True, default=b"")
+
+
 class Run(Base):
     __tablename__ = "runs"
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    room_id: Mapped[int | None] = mapped_column(
+        ForeignKey("rooms.id", ondelete="CASCADE"), index=True
+    )
+    session: Mapped[dict | None] = mapped_column(JSON)
     prompt: Mapped[str]
     vendor: Mapped[str]
     model: Mapped[str]

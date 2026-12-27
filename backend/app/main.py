@@ -19,11 +19,21 @@ from .github_app import PREFIX
 from .github_app import router as github_app
 from .integrations import available_skills
 from .integrations import router as integrations
+from .rooms import router as rooms
 from .runs import router as runs
 from .runtime import probe_codex
+from .snapshots import RunError
 
 app = FastAPI(title="AgentStudio", version="0.1.0")
 app.include_router(runs, prefix="/api")
+app.include_router(rooms, prefix="/api")
+
+
+@app.exception_handler(RunError)
+async def workspace_error(request: Request, exc: RunError):
+    return JSONResponse({"detail": str(exc)}, 422)
+
+
 app.include_router(forge, prefix="/api")
 app.include_router(github_app, prefix="/api")
 app.include_router(delivery, prefix="/api")
