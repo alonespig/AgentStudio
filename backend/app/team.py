@@ -381,7 +381,7 @@ async def collaborate(run, keys, emit, patches):
             findings = {
                 f"A{dep}": agents[dep]["validation"]
                 for dep in sorted(ancestors[i])
-                if tasks[dep].analysis
+                if tasks[dep].analysis or (workspace and agents[dep].get("validation"))
             }
             if findings:
                 prompt += (

@@ -399,7 +399,8 @@ def test_workspace(client):
     assert "src/文.txt" in check["conflicts"]
     target = current["head"]
     edit(sub, "merge", 409, target=target)
-    edit(sub, "review", target=target)
+    edit(sub, "review", target=target, resolutions={"src/文.txt": "b2s="})
+    edit(sub, "merge", 409, target=target, resolutions={"src/文.txt": "YQ=="})
     edit(sub, "merge", 409, target=target)
     edit(sub, "merge", target=target, resolutions={"src/文.txt": "b2s="})
     merged = client.get(url).json()["branches"][0]

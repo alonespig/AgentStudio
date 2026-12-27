@@ -149,3 +149,33 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
     db.add(RunEvent(run_id=run.id, kind="status", message="已入队 · " + branch["name"]))
     db.commit()
     return run
+
+
+class Directive(BaseModel):
+    actor: str = Field(default="all", pattern="^(all|solo|lead|audit|A[1-6])$")
+    message: str = Field(min_length=1, max_length=1800)
+
+
+@router.post("/runs/{rid}/steer", status_code=202)
+def steer(rid: int, form: Directive, user: Current, db: DB):
+    from .runs import owned
+
+    run = owned(db, user.id, rid, lock=True)
+    if run.status != "running" or not run.room_id or run.session["mode"] == "check":
+        raise HTTPException(409, "当前任务未在执行，请发起下一轮")
+    if not form.message.strip() or "\0" in form.message:
+        raise HTTPException(422, "请输入补充指令")
+    if (
+        len(
+            db.scalars(
+                select(RunEvent.id)
+                .where(RunEvent.kind == "steer", RunEvent.run_id == rid)
+                .limit(16)
+            ).all()
+        )
+        >= 16
+    ):
+        raise HTTPException(409, "当前回合补充次数已达上限")
+    db.add(RunEvent(run_id=rid, kind="steer", actor=form.actor, message=form.message))
+    db.commit()
+    return {"queued": True}

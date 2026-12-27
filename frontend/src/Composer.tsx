@@ -226,6 +226,7 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null);
   const key = "team:" + userId + ":" + project.id;
   const [template, save] = useState(() => localStorage.getItem(key));
+  const [actor, direct] = useState("all");
   const multi = mode === "plan" || mode === "team";
   useEffect(() => {
     if (!seed) return;
@@ -239,7 +240,9 @@ export function Composer({
             ? "solo"
             : t.session.mode,
       );
-      set(t.session.plan || []);
+      set(
+        t.session.plan || (t.team as { manual?: Task[] } | null)?.manual || [],
+      );
       pick(agentKey(t.session.lead));
       assign(t.team?.pool.map(agentKey) || []);
       select(t.session.skills);
@@ -252,7 +255,24 @@ export function Composer({
     input.current?.focus();
   }, [seed]);
   async function submit(check = false) {
-    if (busy || live) return;
+    if (busy) return;
+    if (live) {
+      if (!prompt.trim()) return;
+      wait(true);
+      try {
+        await api("/runs/" + live.id + "/steer", {
+          actor: live.team ? actor : "solo",
+          message: prompt,
+        });
+        type("");
+        toast.success("已排队，送达情况见执行记录");
+      } catch (e) {
+        fail(e);
+      } finally {
+        wait(false);
+      }
+      return;
+    }
     if (document.querySelector("[data-unsaved=true]"))
       return toast.error("请先保存编辑中的文件");
     const text = prompt.trim();
@@ -468,6 +488,28 @@ export function Composer({
               }}
             />
           </label>
+          {live && live.session?.mode !== "check" && (
+            <>
+              {live.team && (
+                <select
+                  aria-label="指令接收者"
+                  value={actor}
+                  onChange={(e) => direct(e.target.value)}
+                >
+                  <option value="all">全队</option>
+                  {live.team.agents.map((a) => (
+                    <option key={a.id}>{a.id}</option>
+                  ))}
+                </select>
+              )}
+              <button
+                disabled={busy || !prompt.trim() || live.status !== "running"}
+                onClick={() => submit()}
+              >
+                补充指令
+              </button>
+            </>
+          )}
           {live ? (
             <button
               className="send"

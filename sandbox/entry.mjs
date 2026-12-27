@@ -551,6 +551,12 @@ function handle(line) {
       return projectCheck(job);
     case "check":
       return runCheck(job);
+    case "steer":
+      return rpc("turn/steer",{
+        threadId:job.thread,expectedTurnId:job.turn,
+        input:[{type:"text",text:job.text}]
+      }).then(()=>send({kind:"status",message:"已将补充指令送达当前 Agent"}))
+        .catch(()=>send({kind:"warning",message:"当前回合无法接收指令，请在下一轮继续"}));
     case "interrupt":
       return rpc("turn/interrupt", {
         threadId: job.thread,

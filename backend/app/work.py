@@ -33,6 +33,9 @@ class Workspace:
     def __init__(self, run, keys, emit):
         self.run = run
         self.options = run.session
+        self.channels = {}
+        self.cursor = 0
+        self.directives = []
         self.keys = keys
         self.emit = emit
         self.env = Environment(
@@ -49,6 +52,26 @@ class Workspace:
                 self.base = git.files(self.branch["base"])
         self.skills = worker_bundle(run.owner_id, run.skills)
         self.options["usage"] = []
+
+    def route(self, db):
+        from sqlalchemy import select
+
+        from .db import RunEvent
+
+        for e in db.scalars(
+            select(RunEvent)
+            .where(
+                RunEvent.run_id == self.run.id,
+                RunEvent.id > self.cursor,
+                RunEvent.kind == "steer",
+            )
+            .order_by(RunEvent.id)
+        ):
+            self.cursor = e.id
+            self.directives.append((e.actor, e.message))
+            for name, channel in self.channels.items():
+                if e.actor in (name, "all"):
+                    channel.put_nowait(e.message)
 
     @contextmanager
     def write(self):
@@ -172,9 +195,16 @@ class Workspace:
                 "prompt": prompt,
                 "tools": profile.get("tools", True),
             }
+            host = Sandbox(self.run.id, track, self.env)
+            host.steering = self.channels[row["id"]] = asyncio.Queue()
+            job["prompt"] += "".join(
+                "\n用户补充：" + s
+                for name, s in self.directives
+                if name in (row["id"], "all")
+            )
             try:
                 async with asyncio.timeout(profile.get("timeout", 480)):
-                    result = await Sandbox(self.run.id, track, self.env).run(
+                    result = await host.run(
                         job, model["vendor"], self.keys[model["vendor"]]
                     )
                 enforce(profile, row, files, result["files"])
@@ -188,6 +218,7 @@ class Workspace:
                     raise
                 log("warning", str(exc) or "执行超时")
             finally:
+                self.channels.pop(row["id"], None)
                 if usage:
                     rates = model.get("rates", [0, 0, 0])
                     cached = min(usage["inputTokens"], usage["cachedInputTokens"])

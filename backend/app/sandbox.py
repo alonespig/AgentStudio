@@ -136,6 +136,7 @@ async def stop_container(name):
 
 class Sandbox:
     def __init__(self, run_id, emit, environment=None):
+        self.steering = None
         self.environment = environment
         self.run_id = run_id
         self.emit = emit
@@ -227,6 +228,12 @@ class Sandbox:
             await write({"kind": "chunk", "id": request_id, "done": True})
 
         # Drain tool and token notifications even while an upstream SSE response is open.
+        async def steer():
+            while True:
+                item = await self.steering.get()
+                await write({"kind": "steer", **turn, "text": item})
+
+        listener = None
         outgoing = None
         reading = None
         turn = None
@@ -266,6 +273,8 @@ class Sandbox:
                     outgoing = asyncio.create_task(relay(msg["id"], body, calls))
                 elif kind == "started":
                     turn = {"thread": msg["thread"], "turn": msg["turn"]}
+                    if self.steering is not None and listener is None:
+                        listener = asyncio.create_task(steer())
                 elif (
                     kind
                     == {
@@ -304,7 +313,7 @@ class Sandbox:
                     await asyncio.wait_for(write({"kind": "interrupt", **turn}), 0.5)
             raise
         finally:
-            tasks = [t for t in (reading, outgoing) if t]
+            tasks = [t for t in (reading, outgoing, listener) if t]
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

@@ -92,6 +92,7 @@ export function Branches({
         resolutions: fix,
         ...fields,
       });
+      if (kind === "review") remember(b.head + JSON.stringify(fix));
       if (kind === "branch") select(next.name);
       if (kind === "merge") select(main.name);
     } catch (e) {
@@ -101,7 +102,12 @@ export function Branches({
     }
   }
   const missing = Object.keys(review?.conflicts || {}).some((p) => !(p in fix));
-  const approved = b.state === "approved" && b.review?.target === main.head;
+  const [accepted, remember] = useState("");
+  const approved =
+    b.state === "approved" &&
+    b.review?.target === main.head &&
+    (!Object.keys(review?.conflicts || {}).length ||
+      accepted === b.head + JSON.stringify(fix));
   return (
     <div className="panelScroll branchView">
       <div className="tools">

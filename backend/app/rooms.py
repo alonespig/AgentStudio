@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from .auth import Current
 from .db import DB, Project, Room, Run, RunEvent, now
+from .forge import digest
 from .gitstore import repository
 from .snapshots import RunError, b64, source
 
@@ -334,13 +335,18 @@ def change(cid: int, form: Change, user: Current, db: DB):
                 **row,
                 "review": {
                     "note": form.note,
+                    "resolution": digest(form.resolutions),
                     "time": now().isoformat(),
                     "target": form.target,
                     "head": form.head,
                 },
             }
             if act == "merge":
-                if row["state"] != "approved" or row["review"]["target"] != form.target:
+                if (
+                    row["state"] != "approved"
+                    or row["review"]["target"] != form.target
+                    or row["review"].get("resolution") != digest(form.resolutions)
+                ):
                     raise HTTPException(409, "需要先审查当前版本")
                 for dep in row.get("requires", []):
                     if branch_of(room, dep)["state"] != "merged":

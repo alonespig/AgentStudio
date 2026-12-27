@@ -95,6 +95,7 @@ def persist(
     patches=None,
     checks=None,
     workspace=None,
+    routing=None,
 ):
     with Session(engine) as db, db.begin():
         run = db.get(Run, rid, with_for_update=True)
@@ -111,6 +112,8 @@ def persist(
             run.status = "cancelled"
             db.add(event(run, "status", "任务已取消"))
         else:
+            if routing:
+                routing.route(db)
             if workspace:
                 workspace.finish(db, run)
             db.add_all(buffer)
@@ -197,7 +200,9 @@ async def process(run):
         async with asyncio.timeout(600):
             while not task.done():
                 await asyncio.wait({task}, timeout=0.3)
-                if not persist(run.id, buffer, team=run.team, checks=run.checks):
+                if not persist(
+                    run.id, buffer, team=run.team, checks=run.checks, routing=workspace
+                ):
                     error = "任务已中止"
                     break
             if not error:

@@ -43,6 +43,7 @@ const tabs = [
   ["检查", CheckCheck],
 ] as const;
 const kinds: Record<string, string> = {
+  steer: "补充指令",
   status: "进度",
   summary: "思路摘要",
   environment: "环境",
@@ -89,7 +90,7 @@ function Message({
   const [history, set] = useState<Log[]>();
   const logs = rows || history || [];
   useEffect(() => {
-    if (!rows && t.status === "failed")
+    if (!rows && (t.status === "failed" || t.status === "cancelled"))
       api<Log[]>("/rooms/" + t.room_id + "/events?rid=" + t.id)
         .then(set)
         .catch(fail);
