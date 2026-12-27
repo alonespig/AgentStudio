@@ -37,6 +37,77 @@ def test_bad_review(data):
         parse_verdict(json.dumps(data), {"A1"})
 
 
+@pytest.mark.parametrize("case", ["ok", "write", "empty", "noop"])
+def test_read_only_analysis(monkeypatch, case):
+    tasks = [
+        {"title": "核查仓库结构与现有信息", "task": "研究仓库", "analysis": True},
+        {"title": "开发", "task": "完成实现", "depends_on": [1]},
+    ]
+    job = SimpleNamespace(
+        id=88,
+        vendor="deepseek",
+        model="leader",
+        repository={"sha": "test"},
+        skills={},
+        prompt="goal",
+        team={
+            "limit": 1,
+            "agents": [],
+            "pool": [{"vendor": "deepseek", "model": "dev"}],
+        },
+    )
+
+    async def snapshot(_):
+        return {}
+
+    async def fake(self, request, *args):
+        if request["kind"] == "project-check":
+            return {"code": 0, "output": "", "ms": 4}
+        if request["kind"] == "diff":
+            return {"paths": list(request["after"]), "diff": "patch"}
+        prompt = request["prompt"]
+        files = request["files"].copy()
+        if request["model"] == "leader":
+            if "任务拆分" in prompt:
+                answer = json.dumps({"tasks": tasks})
+            else:
+                assert "入口在 app.py" in prompt
+                answer = json.dumps(verdict())
+        elif "研究仓库" in prompt:
+            assert "只读分析" in prompt
+            answer = "" if case == "empty" else "入口在 app.py"
+            if case == "write":
+                files["bad"] = b64(b"write")
+        else:
+            assert "入口在 app.py" in prompt
+            answer = "done"
+            if case != "noop":
+                files["app.py"] = b64(b"pass")
+        return {"files": files, "answer": answer}
+
+    monkeypatch.setattr(team, "source", snapshot)
+    monkeypatch.setattr(team.Sandbox, "run", fake)
+    patches = {}
+    execute = team.collaborate(job, {"deepseek": "test"}, lambda *_: None, patches)
+    if case != "ok":
+        with pytest.raises(
+            RunError,
+            match={
+                "noop": "没有生成代码",
+                "write": "只读分析产生",
+                "empty": "未完成分析",
+            }[case],
+        ):
+            asyncio.run(execute)
+        assert not patches
+        return
+    assert asyncio.run(execute)[1] == ["app.py"]
+    analysis = job.team["agents"][1]
+    assert analysis["read_only"] and analysis["validation"] == "入口在 app.py"
+    assert analysis["status"] == "succeeded" and not analysis["paths"]
+    assert set(patches) == {"A2"}
+
+
 @pytest.mark.parametrize("scenario", ["edited", "failed_test", "rejected", "empty"])
 def test_cannot_publish_invalid_snapshot(scenario):
     state = {"audit": {}, "reviews": []}

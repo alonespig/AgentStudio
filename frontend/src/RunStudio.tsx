@@ -342,10 +342,17 @@ function Output({
           </div>
           {agent && (
             <div className="agentBrief">
-              <strong>{agent.title}</strong> ·{" "}
+              <strong>{agent.title}</strong> · {agent.analysis && "只读分析 · "}
               {agent.vendor === "fixture" ? "固定响应" : agent.vendor} ·{" "}
               {agent.model}
               <p>{agent.task}</p>
+              {agent.analysis && agent.validation && (
+                <p style={{ whiteSpace: "pre-wrap" }}>
+                  <strong>分析结论</strong>
+                  {"\n"}
+                  {agent.validation}
+                </p>
+              )}
               {agent.history?.map((p) => (
                 <small key={p.attempt}>
                   第 {p.attempt} 次 · {clock(p.started)} – {clock(p.finished)} ·{" "}

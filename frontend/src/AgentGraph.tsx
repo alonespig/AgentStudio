@@ -44,6 +44,8 @@ export type Agent = {
     status: string;
   }[];
   read_only?: boolean;
+  analysis?: boolean;
+  validation?: string;
 };
 export type Review = {
   round: number;
