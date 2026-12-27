@@ -182,7 +182,11 @@ async def collaborate(run, keys, emit, patches):
     team.update(reviews=[], max_rework=MAX_REWORK)
     pool = team["pool"]
     demo = run.vendor == "fixture"
-    root = await source(run.repository)
+    root = (
+        await source(run.repository, run.owner_id)
+        if (run.repository or {}).get("private")
+        else await source(run.repository)
+    )
     bundle = load_skills(run.skills)
     env = (
         Environment(

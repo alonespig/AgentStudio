@@ -1,5 +1,6 @@
 """Bounded inputs for the isolated execution worker. Never extract untrusted paths on the host."""
 
+import asyncio
 import base64
 import io
 import re
@@ -119,7 +120,39 @@ def unpack_public(content: bytes, expected_sha: str | None = None):
     return validate_files(files)
 
 
-async def source(repo: dict | None):
+def private_archive(repo, owner_id):
+    from fastapi import HTTPException
+    from sqlalchemy.orm import Session
+
+    from .db import User, engine
+    from .forge import github, repo_path, verify_repo
+    from .github_app import PREFIX, token
+
+    try:
+        with Session(engine) as db:
+            user = db.get(User, owner_id) if owner_id else None
+            if (
+                not user
+                or not user.active
+                or user.must_change_password
+                or not (user.github_key or "").startswith(PREFIX)
+            ):
+                raise RunError("请重新绑定 GitHub App 以访问私有仓库")
+            secret = token(user)
+        with github(secret) as client:
+            verify_repo(client, repo)
+            r = client.get(repo_path(repo["full_name"]) + "/zipball/" + repo["sha"])
+            url = r.headers.get("location", "")
+            if r.status_code != 302 or not url.startswith(
+                "https://codeload.github.com/"
+            ):
+                raise RunError("GitHub 未返回有效的仓库下载链接")
+            return url
+    except HTTPException:
+        raise RunError("无法下载私有仓库，请检查 GitHub App 授权") from None
+
+
+async def source(repo: dict | None, owner_id=None):
     if not repo:
         return {"orders.mjs": b64(SAMPLE.encode())}
     name, sha = repo["full_name"], repo["sha"]
@@ -128,12 +161,16 @@ async def source(repo: dict | None):
     ):
         raise RunError("仓库或基线无效")
     content = bytearray()
+    # The signed download URL and credentials never leave the trusted Worker.
+    url = (
+        await asyncio.to_thread(private_archive, repo, owner_id)
+        if repo.get("private")
+        else f"https://codeload.github.com/{name}/zip/{sha}"
+    )
     try:
         async with (
             httpx.AsyncClient(trust_env=False, timeout=25) as client,
-            client.stream(
-                "GET", f"https://codeload.github.com/{name}/zip/{sha}"
-            ) as response,
+            client.stream("GET", url) as response,
         ):
             response.raise_for_status()
             async for chunk in response.aiter_bytes():

@@ -14,6 +14,7 @@ export type Project = {
   description: string;
   skills: string[];
   repository: null | {
+    private?: boolean;
     full_name: string;
     branch: string;
     sha: string;

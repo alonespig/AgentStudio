@@ -6,25 +6,16 @@ from contextlib import contextmanager
 from hashlib import sha256
 
 import httpx
-from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from .auth import Current
-from .db import DB, Project
+from .db import DB, GitHubApp, Project
+from .github_app import PREFIX, token
 from .integrations import KeyInput, vault
 
 router = APIRouter()
-
-
-def token(user):
-    if not user.github_key:
-        return None
-    try:
-        return vault().decrypt(user.github_key.encode()).decode()
-    except InvalidToken:
-        raise HTTPException(409, "GitHub 授权已失效，请重新连接") from None
 
 
 @contextmanager
@@ -68,8 +59,46 @@ def call(client, path, *, data=None, params=None, missing=False, patch=False):
 
 
 @router.get("/github")
-def connection(user: Current):
-    return {"login": user.github_login}
+def connection(user: Current, db: DB):
+    app = db.scalar(select(GitHubApp))
+    return {
+        "login": user.github_login,
+        "via_app": (user.github_key or "").startswith(PREFIX),
+        "install_url": f"https://github.com/apps/{app.slug}/installations/new"
+        if app
+        else None,
+    }
+
+
+@router.get("/github/repositories")
+def repositories(user: Current, db: DB):
+    if not (user.github_key or "").startswith(PREFIX):
+        raise HTTPException(409, "请先绑定 GitHub App")
+    secret = token(user)
+    app_id = db.scalar(select(GitHubApp.id))
+    db.rollback()
+    items = {}
+    with github(secret) as client:
+        # Only enumerate installations granted to this user and this app.
+        def pages(path, field):
+            for page in range(1, 11):
+                rows = call(client, path, params={"per_page": 100, "page": page})[field]
+                yield from rows
+                if len(rows) < 100:
+                    return
+
+        for entry in pages("/user/installations", "installations"):
+            if entry.get("suspended_at") or entry["app_id"] != app_id:
+                continue
+            path = f"/user/installations/{int(entry['id'])}/repositories"
+            for repo in pages(path, "repositories"):
+                if not repo.get("archived") and not repo.get("disabled"):
+                    name = repo["full_name"]
+                    repo_path(name)
+                    items[name] = {"name": name, "private": bool(repo["private"])}
+                if len(items) >= 1000:
+                    return sorted(items.values(), key=lambda row: row["name"].lower())
+    return sorted(items.values(), key=lambda row: row["name"].lower())
 
 
 @router.put("/github")
@@ -120,12 +149,12 @@ def verify_repo(client, repo):
     name = repo["full_name"]
     info = call(client, repo_path(name))
     if (
-        info["private"]
+        info["private"] != bool(repo.get("private"))
         or info["full_name"].lower() != name.lower()
         or info.get("archived")
         or (repo.get("id") and info["id"] != repo["id"])
     ):
-        raise HTTPException(409, "仓库身份、可见性或归档状态已变化，请重新关联公开仓库")
+        raise HTTPException(409, "仓库身份、可见性或归档状态已变化，请重新关联仓库")
 
 
 def read_issues(repo, secret, number=None, page=1):
@@ -181,7 +210,7 @@ def issues(pid: int, db: DB, user: Current, number: int | None = None, page: int
     if not project:
         raise HTTPException(404, "项目不存在")
     if not project.repository:
-        raise HTTPException(409, "请先关联公开仓库")
+        raise HTTPException(409, "请先关联仓库")
     repo = project.repository
     secret = token(user)
     db.rollback()

@@ -52,6 +52,15 @@ class LoginSession(Base):
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     expires: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    github_flow: Mapped[str | None] = mapped_column(deferred=True)
+
+
+class GitHubApp(Base):
+    __tablename__ = "github_apps"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    slug: Mapped[str]
+    client_id: Mapped[str]
+    encrypted_secret: Mapped[str] = mapped_column(deferred=True)
 
 
 class Project(Base):

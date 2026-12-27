@@ -1,4 +1,4 @@
-"""Read a public GitHub repository's root listing at an immutable revision."""
+"""Read GitHub repository metadata at an immutable revision."""
 
 import asyncio
 import re
@@ -15,7 +15,7 @@ REPO = re.compile(r"https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9_.-]{1,1
 def info(client, path: str):
     response = client.get(path)
     if response.status_code == 404:
-        raise HTTPException(404, "找不到公开仓库或分支，请检查地址与分支名")
+        raise HTTPException(404, "找不到仓库或分支，请检查地址、分支名和访问权限")
     if response.status_code in (403, 429):
         raise HTTPException(
             429, "GitHub 拒绝访问或已达到访问频率上限，请稍后重试或填写完整提交 SHA"
@@ -26,17 +26,20 @@ def info(client, path: str):
     return response.json()
 
 
-def import_public_repo(url: str, branch: str = "", secret: str | None = None) -> dict:
+def import_public_repo(
+    url: str, branch: str = "", secret: str | None = None, *, via_app=False
+) -> dict:
     match = REPO.fullmatch(url)
     if not match:
         raise HTTPException(
-            422, "请填写 https://github.com/所有者/仓库名 格式的公开仓库地址"
+            422, "请填写 https://github.com/所有者/仓库名 格式的仓库地址"
         )
     owner, name = match.groups()
     name = name.removesuffix(".git")
     if not name.strip("."):
         raise HTTPException(422, "仓库名称无效")
-    if re.fullmatch("[0-9a-fA-F]{40}", branch):
+    fixed = bool(re.fullmatch("[0-9a-fA-F]{40}", branch))
+    if fixed and not via_app:
         # This handler runs on a synchronous FastAPI worker thread.
         meta = {
             "full_name": f"{owner}/{name}",
@@ -59,12 +62,11 @@ def import_public_repo(url: str, branch: str = "", secret: str | None = None) ->
             if secret:
                 client.headers["Authorization"] = "Bearer " + secret
             repo = info(client, base)
-            if (
-                repo["private"]
-                or repo["full_name"].lower() != f"{owner}/{name}".lower()
-            ):
-                raise HTTPException(422, "仅支持地址匹配的公开仓库")
-            ref = branch or repo["default_branch"]
+            if (repo["private"] and not (via_app and secret)) or repo[
+                "full_name"
+            ].lower() != f"{owner}/{name}".lower():
+                raise HTTPException(422, "请确认仓库地址，私有仓库需要 GitHub App 授权")
+            ref = branch.lower() if fixed else branch or repo["default_branch"]
             if (
                 not ref
                 or ".." in ref
@@ -72,14 +74,21 @@ def import_public_repo(url: str, branch: str = "", secret: str | None = None) ->
                 or any(p in ("", ".", "..") for p in ref.split("/"))
             ):
                 raise HTTPException(422, "分支名无效")
-            commit = info(client, base + "/branches/" + quote(ref, safe=""))["commit"]
+            commit = (
+                info(client, base + "/commits/" + ref)
+                if fixed
+                else info(client, base + "/branches/" + quote(ref, safe=""))["commit"]
+            )
             sha = commit["sha"]
+            if fixed and sha != ref:
+                raise HTTPException(409, "提交版本与请求不匹配")
             tree = commit["commit"]["tree"]["sha"]
             if not all(re.fullmatch("[0-9a-f]{40}", x) for x in [tree, sha]):
                 raise ValueError
             listing = info(client, base + "/git/trees/" + tree)
             return {
                 "id": repo["id"],
+                "private": repo["private"],
                 "full_name": repo["full_name"],
                 "branch": ref,
                 "sha": sha,

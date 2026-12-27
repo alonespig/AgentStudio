@@ -20,6 +20,7 @@ services:
       PROVIDER_KEY: ${PROVIDER_KEY:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       STUDIO_TEAM_LIMIT: ${STUDIO_TEAM_LIMIT:-2}
+      STUDIO_PUBLIC_URL: ${STUDIO_PUBLIC_URL:-}
     depends_on:
       db:
         condition: service_healthy

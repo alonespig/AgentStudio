@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     studio_runtime: str = ""
     studio_team_limit: int = Field(default=2, ge=1, le=2)
     studio_rootless_dir: Path | None = None
+    studio_public_url: str = ""
     codex_bin: str = "codex"
 
 

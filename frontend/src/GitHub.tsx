@@ -40,25 +40,51 @@ export type Delivery = {
   error?: string;
   result?: { url: string; number: number; commit: string };
 };
-type Login = { login: string | null };
+type Login = { login: string | null; via_app?: boolean; install_url?: string };
 
 export function GithubAccess() {
   const [connected, setConnected] = useState<Login>();
-  const [action, setAction] = useState<"connect" | "disconnect">();
+  const [action, setAction] = useState<"connect" | "token" | "disconnect">();
   const [error, setError] = useState("");
   useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("github");
+    if (result) {
+      url.searchParams.delete("github");
+      history.replaceState(null, "", url);
+    }
     api<Login>("/github")
-      .then(setConnected)
+      .then((login) => {
+        setConnected(login);
+        if (!result) return;
+        if (result === "connected" && login.via_app) {
+          toast.success("已绑定 GitHub 账号 @" + login.login);
+        } else if (result === "installed") {
+          setAction("connect");
+        } else {
+          setError(
+            result === "cancelled"
+              ? "已取消授权"
+              : "授权未完成，请从这里重新连接 GitHub",
+          );
+        }
+      })
       .catch((e) => setError(e.message));
   }, []);
   const remove = action === "disconnect";
+  const oauth = action === "connect" && connected?.install_url;
   async function submit(form: FormData) {
+    if (oauth) {
+      const { url } = await api<{ url: string }>("/github/authorize", {});
+      window.location.assign(url);
+      return;
+    }
     const result = await api<Login>(
       "/github",
       remove ? {} : { key: form.get("token") },
       remove ? "DELETE" : "PUT",
     );
-    setConnected(result);
+    setConnected({ ...connected, login: result.login, via_app: false });
     setError("");
     setAction(undefined);
     toast.success(
@@ -88,7 +114,9 @@ export function GithubAccess() {
       {action && (
         <Modal
           title={remove ? "断开 GitHub 授权" : "GitHub 仓库授权"}
-          action={remove ? "确认断开" : "验证并保存"}
+          action={
+            remove ? "确认断开" : oauth ? "前往 GitHub 授权" : "验证并保存"
+          }
           submit={submit}
           close={() => setAction(undefined)}
         >
@@ -97,6 +125,46 @@ export function GithubAccess() {
               删除此账号保存的访问令牌。已创建的分支和 PR 将保留，GitHub
               上的令牌需要另行撤销。
             </p>
+          ) : oauth ? (
+            <>
+              <div className="githubGrant">
+                <Github size={25} />
+                <div>
+                  <strong>
+                    {connected?.via_app
+                      ? "已绑定 @" + connected.login
+                      : "连接 GitHub App"}
+                  </strong>
+                  <p>
+                    只访问你授权的仓库。创建分支、提交代码和发起 PR
+                    前都需要你确认。
+                  </p>
+                </div>
+              </div>
+              <p>
+                已安装应用可直接授权。首次使用请先
+                <a
+                  href={connected?.install_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  安装应用并选择仓库 <ExternalLink size={13} />
+                </a>
+                。
+              </p>
+              {connected?.login && (
+                <small>完成授权后将替换当前连接。平台仍然使用邮箱登录。</small>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                color="gray"
+                style={{ justifySelf: "start" }}
+                onClick={() => setAction("token")}
+              >
+                改用个人访问令牌
+              </Button>
+            </>
           ) : (
             <>
               <p>
@@ -132,6 +200,118 @@ export function GithubAccess() {
         </Modal>
       )}
     </div>
+  );
+}
+
+type RepoChoice = { name: string; private: boolean };
+
+export function RepositoryFields({ project }: { project: Project }) {
+  const [url, setUrl] = useState(
+    project.repository
+      ? "https://github.com/" + project.repository.full_name
+      : "",
+  );
+  const [branch, setBranch] = useState(project.repository?.branch ?? "");
+  const [repos, setRepos] = useState<RepoChoice[]>([]);
+  const [install, setInstall] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [revision, reload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    api<Login>("/github")
+      .then(async (login) => {
+        if (!active || !login.via_app) return;
+        setInstall(login.install_url || "");
+        const choices = await api<RepoChoice[]>("/github/repositories");
+        if (active) setRepos(choices);
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [revision]);
+  function choose(value: string) {
+    setUrl(value);
+    setBranch("");
+  }
+  return (
+    <>
+      {loading ? (
+        <small>正在读取仓库授权…</small>
+      ) : (
+        install && (
+          <>
+            <label>
+              GitHub App 已授权的仓库
+              <select
+                className="repoSelect"
+                value={
+                  repos.some((r) => url === "https://github.com/" + r.name)
+                    ? url
+                    : ""
+                }
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">
+                  {repos.length ? "选择仓库或在下方输入地址" : "暂无可选仓库"}
+                </option>
+                {repos.map((r) => (
+                  <option key={r.name} value={"https://github.com/" + r.name}>
+                    {r.name} · {r.private ? "私有" : "公开"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="repoLinks">
+              <a href={install} target="_blank" rel="noreferrer">
+                管理仓库授权 <ExternalLink size={13} />
+              </a>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => reload(revision + 1)}
+              >
+                刷新列表
+              </Button>
+            </div>
+          </>
+        )
+      )}
+      {error && <small role="alert">{error}</small>}
+      <label>
+        仓库地址
+        <TextField.Root
+          name="url"
+          type="url"
+          required
+          size="3"
+          placeholder="https://github.com/owner/repo"
+          value={url}
+          onChange={(e) => choose(e.target.value)}
+        />
+      </label>
+      <label>
+        分支或 40 位提交 SHA（选填）
+        <TextField.Root
+          name="branch"
+          size="3"
+          placeholder="留空使用默认分支"
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
+        />
+      </label>
+      {repos.some(
+        (r) => r.private && url === "https://github.com/" + r.name,
+      ) && <small>私有仓库的代码仅在你确认后才会发送给所选模型供应商。</small>}
+    </>
   );
 }
 

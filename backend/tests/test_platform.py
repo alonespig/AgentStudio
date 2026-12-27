@@ -32,6 +32,7 @@ def client(monkeypatch):
         for table in (
             "users",
             "login_sessions",
+            "github_apps",
             "projects",
             "providers",
             "runs",

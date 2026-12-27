@@ -61,6 +61,8 @@ def same_project(db, run):
         not project
         or not project.repository
         or not run.repository
+        or bool(project.repository.get("private"))
+        != bool(run.repository.get("private"))
         or (
             run.repository.get("id")
             and project.repository.get("id") != run.repository["id"]

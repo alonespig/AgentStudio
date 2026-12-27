@@ -252,7 +252,7 @@ def enqueue(db, run, ci):
     )
 
 
-def authorized(db, run, user):
+def authorized(db, run, user, *, check_only=False):
     if (
         not user
         or not user.active
@@ -262,7 +262,8 @@ def authorized(db, run, user):
     ):
         raise RunError("GitHub 授权或平台账号已变化")
     same_project(db, run)
-    return token(user)
+    if not check_only:
+        return token(user)
 
 
 def poll_one():
@@ -307,7 +308,7 @@ def poll_one():
             ci.update(state="stopped", message="跟踪超过两小时，请手动刷新")
         if ci["state"] == "failed":
             try:
-                authorized(db, current, user)
+                authorized(db, current, user, check_only=True)
                 enqueue(db, current, ci)
             except (RunError, HTTPException):
                 ci.update(state="stopped", message="账号或项目版本变化，停止自动返工")

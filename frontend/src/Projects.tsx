@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Skill, type Project } from "./api";
-import { GithubAccess } from "./GitHub";
+import { GithubAccess, RepositoryFields } from "./GitHub";
 import { RunStudio } from "./RunStudio";
 import { Modal, useRows } from "./shared";
 
@@ -176,6 +176,7 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
                     {p.repository && (
                       <details>
                         <summary>
+                          {p.repository.private && "私有 · "}
                           {p.repository.full_name} ·{" "}
                           {p.repository.branch === p.repository.sha
                             ? "固定提交"
@@ -228,7 +229,7 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
         ))}
       {repo && (
         <Modal
-          title={repo.remove ? "解除仓库关联" : "关联 GitHub 公开仓库"}
+          title={repo.remove ? "解除仓库关联" : "关联 GitHub 仓库"}
           action={repo.remove ? "解除关联" : "读取并保存"}
           close={() => setRepo(undefined)}
           submit={link}
@@ -236,37 +237,7 @@ export function Projects({ skillsOnly = false }: { skillsOnly?: boolean }) {
           {repo.remove ? (
             <p>只清除该项目保存的仓库信息，不影响 GitHub 上的代码。</p>
           ) : (
-            <>
-              <p>
-                留空读取默认分支。填写完整提交 SHA
-                时会下载公开快照并核对根目录，不执行代码。
-              </p>
-              <label>
-                仓库地址
-                <TextField.Root
-                  name="url"
-                  type="url"
-                  required
-                  size="3"
-                  placeholder="https://github.com/owner/repo"
-                  defaultValue={
-                    repo.project.repository
-                      ? "https://github.com/" +
-                        repo.project.repository.full_name
-                      : ""
-                  }
-                />
-              </label>
-              <label>
-                分支或 40 位提交 SHA（选填）
-                <TextField.Root
-                  name="branch"
-                  size="3"
-                  placeholder="默认分支"
-                  defaultValue={repo.project.repository?.branch}
-                />
-              </label>
-            </>
+            <RepositoryFields project={repo.project} />
           )}
         </Modal>
       )}

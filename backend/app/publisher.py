@@ -82,7 +82,7 @@ def authorized(db, run):
 
 
 async def reconstruct(run):
-    before = await source(run.repository)
+    before = await source(run.repository, run.owner_id)
     box = Sandbox(run.id, lambda *_: None)
     result = await box.run({"kind": "apply", "before": before, "patch": run.diff})
     after = validate_files(result["files"])

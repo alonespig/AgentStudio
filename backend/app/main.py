@@ -15,6 +15,8 @@ from .delivery import router as delivery
 from .forge import router as forge
 from .forge import token
 from .github import import_public_repo
+from .github_app import PREFIX
+from .github_app import router as github_app
 from .integrations import available_skills
 from .integrations import router as integrations
 from .runs import router as runs
@@ -23,6 +25,7 @@ from .runtime import probe_codex
 app = FastAPI(title="AgentStudio", version="0.1.0")
 app.include_router(runs, prefix="/api")
 app.include_router(forge, prefix="/api")
+app.include_router(github_app, prefix="/api")
 app.include_router(delivery, prefix="/api")
 app.include_router(router, prefix="/api")
 app.include_router(integrations, prefix="/api")
@@ -143,8 +146,9 @@ def link_repository(project_id: int, form: RepositoryInput, user: Current, db: D
     if not db.scalar(owned):
         raise HTTPException(404, "项目不存在")
     secret = token(user)
+    via_app = (user.github_key or "").startswith(PREFIX)
     db.rollback()
-    metadata = import_public_repo(form.url, form.branch, secret)
+    metadata = import_public_repo(form.url, form.branch, secret, via_app=via_app)
     project = db.scalar(owned.with_for_update())
     if not project or not user.active:
         raise HTTPException(403, "项目不可用")

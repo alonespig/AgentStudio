@@ -323,7 +323,11 @@ async def execute(
         run_id, emit, Environment(scope or [run_id], report, emit) if repo else None
     )
     emit("status", "准备只读输入与技能包")
-    files = await source(repo)
+    files = (
+        await source(repo, scope[0] if scope else None)
+        if (repo or {}).get("private")
+        else await source(repo)
+    )
     bundle = load_skills(skills)
     if not repo:
         baseline = await box.run({"kind": "check", "files": files})

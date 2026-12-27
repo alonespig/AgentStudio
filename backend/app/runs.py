@@ -127,7 +127,7 @@ def submit(project_id: int, form: Submission, user: Current, db: DB):
         if project.repository:
             repo = {
                 k: project.repository[k]
-                for k in ("full_name", "branch", "sha", "id")
+                for k in ("full_name", "branch", "sha", "id", "private")
                 if k in project.repository
             }
         prompt, model = form.prompt, form.model
