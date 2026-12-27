@@ -11,6 +11,7 @@ from .config import settings
 from .db import now
 from .environments import Environment
 from .forge import digest
+from .peers import Peers
 from .review import MAX_REWORK, inspect_candidate
 from .sandbox import Sandbox, compare, finalize
 from .snapshots import RunError, load_skills, source, validate_files
@@ -379,6 +380,12 @@ async def collaborate(run, keys, emit, patches):
         "attempt": 0,
     }
 
+    peers = (
+        Peers(team, agents, workspace, emit)
+        if workspace and len(agents) > 1 and team.get("dialogue", True)
+        else None
+    )
+
     async def develop(i, previous, requests):
         row, t = agents[i], tasks[i]
         try:
@@ -425,7 +432,11 @@ async def collaborate(run, keys, emit, patches):
                 if i in requests
                 else {1: "fix", 2: "tests", 3: "review"}.get(i, "")
             )
-            result = await invoke(row, seed, prompt, mode)
+            result = (
+                await peers.develop(row, seed, prompt, mode, invoke)
+                if peers
+                else await invoke(row, seed, prompt, mode)
+            )
             after = validate_files(result["files"])
             if t.analysis:
                 if after != base:

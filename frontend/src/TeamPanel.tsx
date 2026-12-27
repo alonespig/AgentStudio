@@ -37,6 +37,7 @@ const phases: Record<string, string> = {
   succeeded: "执行完成",
 };
 function pending(a: Agent, team: Team) {
+  if (a.asking) return "求助 " + a.asking;
   if (a.status !== "waiting") return status[a.status] || a.status;
   const blockers = a.depends_on.filter(
     (i) =>
@@ -333,6 +334,28 @@ export function TeamPanel({
   const selected = rows.find((a) => a.id === actor);
   return (
     <div className="teamPanel">
+      {!!team.messages?.length && (
+        <details open className="peerRoom">
+          <summary>成员对话 · {team.messages.length}</summary>
+          {team.messages.map((m, i) => (
+            <div key={i}>
+              <button
+                onClick={() => {
+                  choose("list");
+                  select(m.sender);
+                }}
+              >
+                {m.sender} → {m.target}
+              </button>{" "}
+              <small>
+                {{ ask: "请求协助", send: "同步信息", reply: "答复" }[m.kind]} ·{" "}
+                {new Date(m.time).toLocaleTimeString()}
+              </small>
+              <p>{m.text}</p>
+            </div>
+          ))}
+        </details>
+      )}
       <div className="tools wrap teamHeading">
         <strong>{phases[team.phase] || team.phase}</strong>
         <span className="flex" />

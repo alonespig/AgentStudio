@@ -45,6 +45,7 @@ const tabs = [
 ] as const;
 const kinds: Record<string, string> = {
   steer: "补充指令",
+  peer: "成员沟通",
   status: "进度",
   summary: "思路摘要",
   environment: "环境",

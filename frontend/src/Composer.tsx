@@ -234,6 +234,7 @@ export function Composer({
   const key = "team:" + userId + ":" + project.id;
   const [template, save] = useState(() => localStorage.getItem(key));
   const [actor, direct] = useState("all");
+  const [dialogue, discuss] = useState(true);
   const multi = mode === "plan" || mode === "team";
   useEffect(() => {
     const key = "compare-" + room.id;
@@ -313,6 +314,7 @@ export function Composer({
             : [],
         skills: selected,
         share: shared,
+        dialogue,
         prompt: check ? "" : text,
         issue: issue && { number: issue.number, version: issue.version },
       });
@@ -395,6 +397,14 @@ export function Composer({
             <>
               <div className="tools wrap">
                 <strong>执行成员</strong>
+                <label title="成员可以共享信息，遇到问题可在授权成员中发起一次只读求助，会消耗额外模型用量">
+                  <input
+                    type="checkbox"
+                    checked={dialogue}
+                    onChange={(e) => discuss(e.target.checked)}
+                  />
+                  成员互助
+                </label>
                 <button
                   onClick={() => {
                     const val = JSON.stringify({ head, pool, tasks });

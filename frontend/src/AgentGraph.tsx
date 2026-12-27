@@ -49,6 +49,7 @@ export type Agent = {
   name?: string;
   read_only?: boolean;
   analysis?: boolean;
+  asking?: string;
   validation?: string;
 };
 export type Review = {
@@ -63,6 +64,14 @@ export type Team = {
   agents: Agent[];
   host?: string;
   runtime?: string;
+  dialogue?: boolean;
+  messages?: {
+    sender: string;
+    target: string;
+    kind: "ask" | "send" | "reply";
+    text: string;
+    time: string;
+  }[];
   audit?: Agent;
   reviews?: Review[];
   max_rework?: number;
