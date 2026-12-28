@@ -39,6 +39,7 @@ def client(monkeypatch):
             "rooms",
             "runs",
             "run_events",
+            "run_drafts",
         ):
             conn.execute(
                 text(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)")
@@ -540,7 +541,7 @@ def test_personal_library(client):
 def test_turn_worker_and_team_branches(client, monkeypatch):
     import asyncio
 
-    from app import work, worker
+    from app import recovery, work, worker
     from app.db import Provider, now
     from app.integrations import vault
     from app.sandbox import Sandbox
@@ -567,7 +568,7 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
     def session(_, **kwargs):
         return Session(conn, join_transaction_mode="create_savepoint", **kwargs)
 
-    for mod in (worker, work):
+    for mod in (worker, work, recovery):
         monkeypatch.setattr(mod, "Session", session)
 
     async def run(box, job, *args):

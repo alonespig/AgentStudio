@@ -147,6 +147,17 @@ class Run(Base):
     patches: Mapped[dict | None] = mapped_column(JSON, deferred=True)
 
 
+class Draft(Base):
+    __tablename__ = "run_drafts"
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    actor: Mapped[str] = mapped_column(String(16), primary_key=True)
+    base: Mapped[str] = mapped_column(String(64))
+    edits: Mapped[dict] = mapped_column(JSON)
+    saved: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class RunEvent(Base):
     __tablename__ = "run_events"
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -667,12 +667,19 @@ export function Composer({
           {live ? (
             <button
               className="send"
-              title="停止"
+              title={
+                ["team", "solo"].includes(live.session?.mode || "")
+                  ? "暂停并保留最近草稿"
+                  : "停止"
+              }
               onClick={() =>
                 api("/runs/" + live.id + "/cancel", {}).catch(fail)
               }
             >
               <Square size={15} fill="currentColor" />
+              {["team", "solo"].includes(live.session?.mode || "")
+                ? " 暂停"
+                : ""}
             </button>
           ) : (
             <button

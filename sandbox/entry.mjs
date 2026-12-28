@@ -150,6 +150,32 @@ const git = (...args) =>
     ["-c", "core.quotePath=false", "-c", "core.hooksPath=/dev/null", ...args],
     { encoding: "utf8", maxBuffer: 3 * 1024 * 1024, timeout: 15000 },
   );
+// Only send a bounded delta relative to this invocation's immutable input.
+let checkpoint;
+function startCheckpoints(job) {
+  if (!job.checkpoints) return;
+  let last = "{}", sent = 0, count = 0;
+  checkpoint = () => {
+    if (count > 100 || sent >= 32 * 1024 * 1024) return;
+    try {
+      const files = snapshot();
+      const edits = Object.create(null);
+      for (const path of new Set([...Object.keys(job.files), ...Object.keys(files)]))
+        if (files[path] !== job.files[path]) edits[path] = files[path] ?? null;
+      const serialized = JSON.stringify(edits);
+      if (serialized === last) return;
+      sent += Buffer.byteLength(serialized);
+      count++;
+      last = serialized;
+      send({kind: "checkpoint", edits});
+      if (count > 100 || sent >= 32 * 1024 * 1024)
+        send({kind:"warning",message:"草稿保存达到本轮上限，将保留最后一次成功保存的版本"});
+    } catch {
+      // A tool may be replacing a file. Retry from the next stable snapshot.
+    }
+  };
+  setInterval(checkpoint, 6000).unref();
+}
 function baseline() {
   git("init", "-q", "-b", "main");
   // Keep reviewed blobs byte-for-byte identical to GitHub's Git data API.
@@ -431,6 +457,7 @@ function receive(line) {
         kind: "edit",
         message: item.changes.map((c) => c.path).join(", "),
       });
+    if (item.type === "fileChange" || item.type === "commandExecution") checkpoint?.();
     if (item.type === "commandExecution") {
       if (!streamed.delete(item.id) && item.aggregatedOutput)
         send({ kind: "output", message: item.aggregatedOutput });
@@ -457,6 +484,7 @@ async function execute(job) {
     { flag: "a" },
   );
   activate(job);
+  startCheckpoints(job);
   materialize(home + "/skills", job.skills);
   for (const p of Object.keys(job.skills)) {
     if (p.endsWith("/scripts/impeccable") || p.endsWith(".sh"))
@@ -466,7 +494,10 @@ async function execute(job) {
   await once(server, "listening");
   if(job.engine==="pi"){
     const {runPi}=await import("./pi/engine.mjs")
-    const answer=await runPi(job,"http://127.0.0.1:"+server.address().port+"/v1",send,agent=>{piAgent=agent})
+    const answer=await runPi(job,"http://127.0.0.1:"+server.address().port+"/v1",event=>{
+      send(event);
+      if(event.kind==="exit" || event.kind==="edit") checkpoint?.();
+    },agent=>{piAgent=agent})
     send({kind:"snapshot",files:snapshot(),answer})
     return
   }

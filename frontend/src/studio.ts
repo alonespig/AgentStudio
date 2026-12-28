@@ -53,6 +53,10 @@ export type Turn = Run & {
     branch: string;
     head: string;
     source_run?: number;
+    stop_reason?: { phase: string; seconds: number };
+    recovery?: { drafts: string[]; completed: string[] };
+    resumed_from?: number;
+    continued?: number | "branch";
     integration?: { sha: string; check: number; note: string; time: string };
     mode: string;
     engine?: string;

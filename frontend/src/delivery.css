@@ -143,3 +143,20 @@
 .runClock small {
   color: var(--muted);
 }
+.recovery {
+  background: var(--rail);
+  padding: 12px;
+  border-left: 2px solid var(--indigo-8);
+  margin: 10px 0;
+}
+.recovery p {
+  margin: 8px 0;
+}
+.recovery .patch {
+  max-height: 42vh;
+  overflow: auto;
+}
+.bench .composer .send:has(svg) {
+  width: auto;
+  min-width: 30px;
+}

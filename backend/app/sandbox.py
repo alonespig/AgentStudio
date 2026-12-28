@@ -143,6 +143,7 @@ async def stop_container(name):
 class Sandbox:
     def __init__(self, run_id, emit, environment=None):
         self.steering = None
+        self.checkpoint = None
         self.environment = environment
         self.run_id = run_id
         self.emit = emit
@@ -280,6 +281,10 @@ class Sandbox:
                     if job.get("tools") is False:
                         body.update(tools=[], tool_choice="none")
                     outgoing = asyncio.create_task(relay(msg["id"], body, calls))
+                elif (
+                    kind == "checkpoint" and job.get("checkpoints") and self.checkpoint
+                ):
+                    self.checkpoint(msg.get("edits"))
                 elif kind == "frame" and job["kind"] == "ide":
                     self.emit(kind, msg["image"])
                 elif kind == "started":

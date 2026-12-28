@@ -25,12 +25,14 @@ def test_default_role_extension_requires_recent_progress():
     async def run():
         events = []
         budget = RoleBudget("solo", {}, lambda *args: events.append(args))
-        budget.limit = 0.25
-        budget.ceiling = 1
-        async with budget.running():
-            await asyncio.sleep(0.19)
-            budget.observe("edit", "file")
-            await asyncio.sleep(0.12)
+        start = asyncio.get_running_loop().time()
+        async with budget.running(), asyncio.timeout_at(start + 480) as timer:
+            budget.extend(timer, start, start + 456)
+            assert timer.when() == start + 480
+            budget.last = start + 396
+            budget.extend(timer, start, start + 456)
+            assert timer.when() == start + 600
+            await asyncio.sleep(0)
         assert any("已延长" in text for _, text in events)
         assert events[-1] == ("budget", "solo 0 0")
         assert task_seconds(SimpleNamespace(session={"mode": "team"})) > task_seconds(

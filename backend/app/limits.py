@@ -64,13 +64,18 @@ class RoleBudget:
         if self.ceiling <= self.limit:
             return
         await asyncio.sleep(self.limit * 0.15)
+        self.extend(timer, start, asyncio.get_running_loop().time())
+
+    def extend(self, timer, start, at):
+        if self.ceiling <= self.limit or at >= start + self.limit or timer.expired():
+            return
         if self.last is not None and self.last >= start + self.limit * 0.70:
             self.limit = self.ceiling
             timer.reschedule(start + self.limit)
             self.log("status", f"近期仍有有效进展，已延长到 {self.limit} 秒")
             self.log(
                 "budget",
-                f"{self.actor} {self.limit} {round(asyncio.get_running_loop().time() - start)}",
+                f"{self.actor} {self.limit} {round(at - start)}",
             )
 
     @asynccontextmanager

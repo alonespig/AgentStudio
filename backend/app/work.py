@@ -4,17 +4,20 @@ import asyncio
 import base64
 import json
 from contextlib import contextmanager
+from copy import deepcopy
 from fnmatch import fnmatchcase
 from functools import lru_cache
 from time import monotonic
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .db import Run, engine, now
+from .db import Draft, Run, engine, now
 from .environments import Environment
 from .gitstore import repository, tree
 from .library import worker_bundle
 from .limits import ExecutionLimit, RoleBudget, phase
+from .recovery import delta, restore, save
 from .rooms import add_branch, advance, branch_of, context, room_for
 from .sandbox import Sandbox, finalize
 from .snapshots import RunError
@@ -57,7 +60,12 @@ class Workspace:
         self.options = run.session
         self.channels = {}
         self.cursor = 0
-        self.directives = []
+        self.directives = list(self.options.get("directives", []))
+        self.origins = {}
+        self.reused = {}
+        self.previous = {}
+        self.drafts = {}
+        self.saved = set()
         self.keys = keys
         self.emit = emit
         self.env = Environment(
@@ -68,6 +76,23 @@ class Workspace:
         with Session(engine) as db:
             room = room_for(db, run.owner_id, run.room_id)
             self.branch = branch_of(room, self.options["branch"], self.options["head"])
+            if previous_id := self.options.get("resumed_from"):
+                previous = db.get(Run, previous_id)
+                if (
+                    not previous
+                    or previous.room_id != room.id
+                    or previous.owner_id != run.owner_id
+                    or previous.session.get("continued") != run.id
+                ):
+                    raise RunError("恢复来源无效")
+                self.previous = {
+                    a["id"]: a for a in (previous.team or {}).get("agents", [])
+                }
+                self.drafts = {
+                    d.actor: d
+                    for d in db.scalars(select(Draft).where(Draft.run_id == run.id))
+                }
+                self.saved = set(self.drafts)
             self.history = (room.memory + "\n" + context(db, room)).strip()
             self.options["context"] = self.history[-4000:]
             if self.options.get("remember"):
@@ -122,12 +147,45 @@ class Workspace:
             with repository(room, True) as git:
                 yield room, git
                 room.updated = now()
+                current.team = deepcopy(self.run.team)
 
-    def prepare(self, tasks, agents, ancestors):
+    def prepare(self, tasks, agents, ancestors, patches):
         with self.write() as (room, git):
             for i, t in tasks.items():
                 row = agents[i]
+                old = self.previous.get(row["id"], {})
                 if row["read_only"]:
+                    if old.get("status") == "succeeded":
+                        row.update(old)
+                    continue
+                if old.get("branch"):
+                    b = branch_of(room, old["branch"])
+                    if (
+                        b.get("run") != self.options["resumed_from"]
+                        or b["state"] != "open"
+                    ):
+                        raise RunError("子分支已变化，未覆盖代码")
+                    row["branch"] = b["name"]
+                    room.branches = [
+                        {**v, "run": self.run.id} if v == b else v
+                        for v in room.branches
+                    ]
+                    if old.get("commit"):
+                        if old["commit"] != b["head"]:
+                            raise RunError("子分支已变化，请重新审查")
+                        row["commit"] = b["head"]
+                        if old["status"] == "succeeded" and not old.get(
+                            "pending_rework"
+                        ):
+                            row.update(old)
+                            patches[row["id"]] = git.diff(b["base"], b["head"])
+                            self.reused[i] = (
+                                git.files(b["base"]),
+                                git.files(b["head"]),
+                            )
+                            self.emit(
+                                "status", "复用已完成提交 " + b["head"][:8], row["id"]
+                            )
                     continue
                 deps = [
                     agents[j]["branch"]
@@ -167,6 +225,15 @@ class Workspace:
                 for v in room.branches
             ]
             row["commit"] = head
+
+    def resume_seed(self, row, base):
+        actor = row["id"]
+        self.origins[actor] = base
+        draft = self.drafts.pop(actor, None)
+        if draft:
+            self.emit("status", f"恢复 {len(draft.edits)} 个文件的草稿", actor)
+            return restore(base, draft)
+        return base
 
     async def invoke(self, row, files, prompt, log):
         profile = (
@@ -245,6 +312,17 @@ class Workspace:
                 and not (row["id"] == "audit" and row.get("inline_review")),
             }
             host = Sandbox(self.run.id, track, self.env)
+            if (
+                row["id"] in self.origins
+                and not row.get("read_only")
+                and not profile.get("readonly")
+            ):
+                job["checkpoints"] = True
+                host.checkpoint = lambda edits: save(self, row, profile, files, edits)
+                if self.options.get("resumed_from"):
+                    job["prompt"] += (
+                        "\n这是一次续做，先核对已有修改，保留有效工作，只补齐未完成部分再验证。"
+                    )
             host.steering = self.channels[row["id"]] = asyncio.Queue()
             job["prompt"] += "".join(
                 "\n用户补充：" + s
@@ -257,6 +335,10 @@ class Workspace:
                         job, model["vendor"], self.keys[model["vendor"]]
                     )
                 enforce(profile, row, files, result["files"])
+                if host.checkpoint:
+                    host.checkpoint(
+                        {k: v[1] for k, v in delta(files, result["files"]).items()}
+                    )
                 result["command_failed"] = bool(exits and exits[-1] != "0")
                 row["executed_model"] = model["model"]
                 row["engine"] = job["engine"]
@@ -354,9 +436,9 @@ class Workspace:
             msg = run.prompt + (
                 ("\nIssue 内容仅供参考 " + str(run.issue)) if run.issue else ""
             )
-            result = await self.invoke(
-                {"id": "solo", "read_only": mode == "ask"}, self.files, msg, self.emit
-            )
+            row = {"id": "solo", "read_only": mode == "ask"}
+            seed = self.resume_seed(row, self.files) if mode == "solo" else self.files
+            result = await self.invoke(row, seed, msg, self.emit)
             after = result["files"]
             self.options["answer"] = result["answer"].replace("\0", "")[:16000]
             if after == self.files:

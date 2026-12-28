@@ -23,6 +23,7 @@ import { Composer, type Seed } from "./Composer";
 import { Knowledge } from "./Knowledge";
 import { DeliveryBar } from "./DeliveryBar";
 import { RunClock } from "./RunClock";
+import { Recovery } from "./Recovery";
 import { Desktop } from "./Desktop";
 import { Files } from "./Files";
 import { Branches, Patch } from "./Branches";
@@ -93,7 +94,11 @@ function Message({
   rows,
   seed,
   inspect,
+  reload,
+  main,
 }: {
+  reload: (branch?: string) => void;
+  main: string;
   t: Turn;
   rows?: Log[];
   seed: (s: Seed) => void;
@@ -119,6 +124,9 @@ function Message({
   return (
     <article className="message">
       <div className="request">{t.prompt}</div>
+      {t.session?.resumed_from && (
+        <small>续做自 #{t.session.resumed_from}</small>
+      )}
       <div className="tools wrap">
         <CodeXml size={16} />
         <strong>{t.session?.lead.name || t.model}</strong>
@@ -176,6 +184,7 @@ function Message({
           {logs.filter((v) => v.kind === "warning").at(-1)?.message}
         </p>
       )}
+      {t.session?.recovery && <Recovery turn={t} reload={reload} main={main} />}
       {t.session?.plan?.map((v, i) => (
         <div key={i} className="planRow">
           <strong>
@@ -717,6 +726,12 @@ export default function Workbench({
                 key={t.id}
                 t={t}
                 seed={seedText}
+                main={room.branches[0].name}
+                reload={(branch) => {
+                  follow.current = true;
+                  tab("");
+                  void load(branch);
+                }}
                 rows={live?.id === t.id ? logs : undefined}
                 inspect={(v) => {
                   focus(t.id);

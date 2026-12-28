@@ -321,8 +321,11 @@ async def collaborate(run, keys, emit, patches):
         leader["tools"] = repair.get("leader_tools", True)
     start(leader)
     try:
-        if team.get("manual"):
-            tasks = {i: Task(**t) for i, t in enumerate(team["manual"], 1)}
+        if team.get("planned") or team.get("manual"):
+            tasks = {
+                i: Task(**t)
+                for i, t in enumerate(team.get("planned") or team["manual"], 1)
+            }
         elif repair:
             tasks = await route_repair(repair, leader, root, invoke, pool)
             emit(
@@ -342,7 +345,9 @@ async def collaborate(run, keys, emit, patches):
     if workspace:
         team["routes"] = {}
         for i, t in tasks.items():
-            pinned = bool(team.get("manual")) and not t.auto
+            pinned = bool(team.get("planned")) or (
+                bool(team.get("manual")) and not t.auto
+            )
             reason = route(t, pool, team.get("smart", False), pinned)
             if not pinned and team.get("smart"):
                 t.auto = True
@@ -382,7 +387,9 @@ async def collaborate(run, keys, emit, patches):
                 tools=original.get("tools", True),
             )
     if workspace:
-        workspace.prepare(tasks, agents, ancestors)
+        team["planned"] = [t.model_dump() for t in tasks.values()]
+        workspace.prepare(tasks, agents, ancestors, patches)
+        changes.update(workspace.reused)
     emit("status", f"已创建 {len(tasks)} 个子 Agent，最多并行 {team['limit']} 个")
 
     team["audit"] = {
@@ -419,6 +426,10 @@ async def collaborate(run, keys, emit, patches):
                 if i in previous and not row["read_only"]
                 else base
             )
+            if workspace and not row["read_only"]:
+                restored = workspace.resume_seed(row, base)
+                if restored != base:
+                    seed = restored
             if t.analysis:
                 mandate = "只读分析，不要修改任何文件。输出具体结论、相关路径和开发建议，供后续任务参考。"
             elif t.review:
@@ -488,6 +499,7 @@ async def collaborate(run, keys, emit, patches):
                     workspace.record(row, base, after)
             changes[i] = (base, after)
             if row["status"] != "rejected":
+                row.pop("pending_rework", None)
                 done(row)
         except Exception:
             row["status"] = "failed"
@@ -529,9 +541,26 @@ async def collaborate(run, keys, emit, patches):
                 future.cancel()
             await asyncio.gather(*running.values(), return_exceptions=True)
 
-    selected = set(agents)
+    selected = set(agents) - set(changes)
     requests = {}
+    if workspace:
+        for i in list(selected):
+            row = agents[i]
+            if (
+                row["read_only"]
+                and row["status"] == "succeeded"
+                and ancestors[i].issubset(changes)
+            ):
+                merged = await integrate(box, root, changes, ancestors[i])
+                changes[i] = (merged, merged)
+                selected.remove(i)
+            feedback = workspace.previous.get(row["id"], {}).get("pending_rework")
+            if feedback:
+                requests[i] = feedback
     while True:
+        for i in selected:
+            if requests:
+                agents[i]["pending_rework"] = requests.get(i, "上游修改后重新验证")
         await schedule(selected, requests)
         team["phase"] = "integrating"
         emit("status", "按依赖顺序生成候选补丁，冲突时停止")
@@ -552,7 +581,7 @@ async def collaborate(run, keys, emit, patches):
             if workspace:
                 run.session["candidate_digest"] = digest(after)
                 run.session["answer"] = (
-                    team["reviews"][-1]["summary"] + " 可在协作面板审查并合并。"
+                    team["reviews"][-1]["summary"] + " 请在工作区顶部审查并合并。"
                 )
             emit("status", "主 Agent 审查通过，已生成候选补丁")
             return result

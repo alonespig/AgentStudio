@@ -15,6 +15,7 @@ from .db import Run, RunEvent, User, engine, now
 from .integrations import get_connection, vault
 from .limits import ExecutionLimit, phase, task_seconds
 from .publisher import claim_delivery, process_delivery
+from .recovery import mark_finished
 from .sandbox import execute
 from .snapshots import RunError
 from .team import collaborate, finish_team, repair_prompt
@@ -47,6 +48,7 @@ def claim():
                 state = deepcopy(run.team)
                 finish_team(state, run.status)
                 run.team = state
+            mark_finished(db, run)
             db.add(event(run, "warning", "执行进程失联，任务已停止"))
         run = db.scalar(
             select(Run)
@@ -155,6 +157,7 @@ def persist(
         if (run.session or {}).get("mode") == "ide":
             run.patches = None
         run.finished_at = now()
+        mark_finished(db, run)
         if workspace:
             from .memory import snapshot
 

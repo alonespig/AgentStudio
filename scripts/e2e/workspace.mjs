@@ -66,6 +66,7 @@ try {
     await page.locator(".footTools input").check();
     await page.getByTitle("发送", { exact: true }).click();
     await page.getByText("已完成", { exact: true }).waitFor();
+    await page.getByTitle("文件", {exact:true}).click();
     await page.locator(".tree button").first().click();
     await page.locator(".monaco-editor").first().waitFor();
     await page.waitForTimeout(600);
@@ -116,15 +117,18 @@ try {
       .getByRole("button", { name: "分工", exact: true })
       .click();
     await page.getByText("主审通过 · 2 个分支").waitFor();
-    await click("审查并合并");
+    await page.getByTitle("收起",{exact:true}).click();
+    await page.getByRole("button",{name:"审查并合并 2 个分支"}).waitFor();
+    await shot("delivery");
+    await click("审查并合并 2 个分支");
     assert(
       await page
-        .getByRole("button", { name: "确认合并并运行检查" })
+        .getByRole("button", { name: "确认合入工作区并检查" })
         .isDisabled(),
     );
-    await page.locator(".mergeBlock input[type=checkbox]").check();
+    await page.locator(".deliveryBody input[type=checkbox]").check();
     await shot("merge");
-    await click("确认合并并运行检查");
+    await click("确认合入工作区并检查");
     await page
       .locator(".message")
       .nth(2)
