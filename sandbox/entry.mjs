@@ -16,7 +16,8 @@ import { dirname } from "node:path";
 import { once } from "node:events";
 
 // Bound the lifetime even if the SSH client disappears.
-setTimeout(() => process.exit(124), 640000).unref();
+const hardStop = (seconds) => setTimeout(() => process.exit(124), seconds * 1000).unref();
+const defaultStop = hardStop(640);
 let answer = "", piAgent,control, harness, harnessJob;
 const work = "/work/repo";
 const home = "/tmp/codex";
@@ -481,6 +482,10 @@ function receive(line) {
   }
 }
 async function execute(job) {
+  if (job.engine === "dsh" && job.hard_timeout) {
+    clearTimeout(defaultStop);
+    hardStop(job.hard_timeout);
+  }
   materialize(work, job.files);
   baseline();
   writeFileSync(
@@ -497,14 +502,20 @@ async function execute(job) {
   }
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  if(job.engine==="dsh"){
-    harnessJob=job;
-    const {runHarness}=await import("./dsh/engine.mjs");
-    const answer=await runHarness(job,"http://127.0.0.1:"+server.address().port,event=>{
-      send(event);
-      if(event.event==="exit" || event.event==="edit") checkpoint?.();
-    },agent=>{harness=agent});
-    send({kind:"snapshot",files:snapshot(),answer});
+  if (job.engine === "dsh") {
+    harnessJob = job;
+    const { runHarness } = await import("./dsh/engine.mjs");
+    const answer = await runHarness(
+      job,
+      "http://127.0.0.1:" + server.address().port,
+      (event) => {
+        if (event.event === "truncated") return checkpoint?.();
+        send(event);
+        if (event.event === "exit" || event.event === "edit") checkpoint?.();
+      },
+      (agent) => { harness = agent; },
+    );
+    send({ kind: "snapshot", files: snapshot(), answer });
     return;
   }
   if(job.engine==="pi"){

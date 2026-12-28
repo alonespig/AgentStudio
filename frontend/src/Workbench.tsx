@@ -38,6 +38,7 @@ import {
   type Log,
   guard,
   fail,
+  runFailure,
   status,
   active,
 } from "./studio";
@@ -187,11 +188,7 @@ function Message({
           </Markdown>
         </div>
       )}
-      {t.status === "failed" && (
-        <p className="failed">
-          {logs.filter((v) => v.kind === "warning").at(-1)?.message}
-        </p>
-      )}
+      {t.status === "failed" && <p className="failed">{runFailure(logs)}</p>}
       {showRecovery && t.session?.recovery && (
         <Recovery turn={t} reload={reload} main={main} />
       )}
@@ -285,6 +282,7 @@ function Message({
       {!!usage.length && (
         <details>
           <summary>
+            累计用量{" "}
             {usage.reduce((a, b) => a + b.totalTokens, 0).toLocaleString()}{" "}
             tokens{" "}
             {usage.every((u) => u.cost !== null)

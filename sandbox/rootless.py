@@ -115,7 +115,7 @@ def config(build=False, key=None):
 
 
 def main(action, name, key=None):
-    if action not in ("build", "run", "stop") or not re.fullmatch(
+    if action not in ("build", "run", "harness", "stop") or not re.fullmatch(
         "agentstudio-[0-9a-f]{32}", name
     ):
         raise SystemExit("invalid sandbox")
@@ -142,7 +142,7 @@ def main(action, name, key=None):
                 "-p",
                 "TasksMax=192",
                 "-p",
-                "RuntimeMaxSec=660",
+                "RuntimeMaxSec=2760" if action == "harness" else "RuntimeMaxSec=660",
                 *RUNSC,
                 "run",
                 "--bundle",

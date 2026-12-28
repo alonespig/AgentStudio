@@ -14,9 +14,11 @@ from .checks import check_project
 from .config import settings
 from .environments import Environment
 from .fixture import response_events
+from .limits import HARNESS_SECONDS
 from .snapshots import RunError, b64, load_skills, source, validate_files
 
 IMAGE = "agentstudio-sandbox:0.180.0-team1"
+HARNESS_OUTPUT_TOKENS = 65_536
 ENDPOINTS = {
     "openai": "https://api.openai.com/v1/responses",
     "deepseek": "https://api.deepseek.com/responses",
@@ -61,7 +63,11 @@ def messages_body(request, allowed):
     for tool in body.get("tools", []):
         if not isinstance(tool, dict) or "type" in tool or "input_schema" not in tool:
             raise RunError("Harness 仅允许本地工具")
-    body.update(stream=True, max_tokens=16384)
+    # Honor smaller context-aware caps from DSH, never allow a guest to raise ours.
+    requested = body.get("max_tokens", HARNESS_OUTPUT_TOKENS)
+    if type(requested) is not int or requested < 1:
+        raise RunError("Harness 单次输出额度无效")
+    body.update(stream=True, max_tokens=min(requested, HARNESS_OUTPUT_TOKENS))
     return body
 
 
@@ -197,6 +203,7 @@ async def stop_container(name):
 class Sandbox:
     def __init__(self, run_id, emit, environment=None):
         self.harness_event = None
+        self.model_progress = None
         self.steering = None
         self.checkpoint = None
         self.environment = environment
@@ -222,11 +229,18 @@ class Sandbox:
         )
         if layer:
             job = {**job, "layer": {"node": layer["node"], "python": layer["python"]}}
+        harness = job.get("engine") == "dsh" and job["kind"] == "run"
+        if harness:
+            job = {
+                **job,
+                "max_tokens": HARNESS_OUTPUT_TOKENS,
+                "hard_timeout": HARNESS_SECONDS + 40,
+            }
         name = "agentstudio-" + uuid4().hex
         command = (
             [
                 *rootless_command(),
-                "run",
+                "harness" if harness else "run",
                 name,
                 *([layer["key"]] if layer else []),
             ]
@@ -284,7 +298,6 @@ class Sandbox:
             process.stdin.write(json.dumps(data, ensure_ascii=False).encode() + b"\n")
             await process.stdin.drain()
 
-        harness = job.get("engine") == "dsh"
         slots = asyncio.Semaphore(3)
 
         async def relay(request_id, body, number):
@@ -293,6 +306,12 @@ class Sandbox:
                 async for chunk in model_chunks(
                     vendor, job["model"], body, key, number, **options
                 ):
+                    if (
+                        harness
+                        and self.model_progress
+                        and b"content_block_delta" in chunk
+                    ):
+                        self.model_progress()
                     await write({"kind": "chunk", "id": request_id, "data": b64(chunk)})
                 await write({"kind": "chunk", "id": request_id, "done": True})
 
@@ -411,7 +430,9 @@ class Sandbox:
             if process.returncode == 124:
                 from .limits import ExecutionLimit
 
-                raise ExecutionLimit("沙箱进程", 640)
+                raise ExecutionLimit(
+                    "沙箱进程", job["hard_timeout"] if harness else 640
+                )
             if settings.studio_ssh:
                 raise RunError("远程沙箱未返回结果，请检查虚拟机、SSH 和隔离运行时")
             raise RunError("沙箱提前退出，请检查 Docker、镜像与资源限制")

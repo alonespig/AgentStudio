@@ -97,6 +97,12 @@ export type Log = {
   message: string;
   time: string;
 };
+export function runFailure(rows: Log[]) {
+  const warning = rows.filter((row) => row.kind === "warning").at(-1)?.message;
+  if (warning?.includes("主会话中断 · max-tokens"))
+    return "主 Agent 的单次输出达到上限，这次任务已中断。可将大文件拆成多次编辑后重试。";
+  return warning;
+}
 export type Edit = (
   action: string,
   fields?: Record<string, unknown>,

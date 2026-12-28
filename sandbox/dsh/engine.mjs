@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const provider = "deepseek-official";
+const maxContinuations = 2;
 const message = (blocks) =>
   (blocks || [])
     .filter((b) => b.type === "text")
@@ -74,9 +75,32 @@ export class Tree {
     this.idle = false;
     this.completed = false;
     this.enabled = false;
+    this.truncated = false;
+    this.continuations = 0;
   }
   get ready() {
     return this.enabled && this.completed && this.idle && !this.active.size;
+  }
+  // A fresh turn from the user's queue or a child result already wakes the
+  // lead. Only enqueue our own follow-up if the lead actually became idle.
+  takeContinuation() {
+    if (!this.truncated || !this.idle) return;
+    this.truncated = false;
+    this.idle = false;
+    if (this.continuations >= maxContinuations)
+      throw Error(
+        "主 Agent 的单次输出过长，自动续写两次后仍被截断。请将剩余工作拆成更小的步骤再继续。",
+      );
+    this.continuations++;
+    this.send({
+      kind: "status",
+      message: `主 Agent 达到单次输出上限，正在原会话继续（${this.continuations}/${maxContinuations}）`,
+    });
+    return (
+      "上一轮输出达到长度上限，未完整生成的工具调用不会执行。沿用之前的需求和当前工作区，" +
+      "先核对现有文件和成员进度，不重复已完成的操作。每次只写一个小片段，" +
+      "将大文件分多次编辑，直接调用工具完成剩余工作，再验证并简短总结。"
+    );
   }
   accept(method, p) {
     const id = p.childSessionId || p.sessionId;
@@ -121,6 +145,7 @@ export class Tree {
       }
       case "turn/start":
         if (id === this.root) {
+          this.truncated = false;
           this.completed = false;
           this.idle = false;
           this.answer = "";
@@ -128,6 +153,13 @@ export class Tree {
         break;
       case "turn/end":
         if (id === this.root) {
+          if (d.reason.kind === "max-tokens") {
+            this.truncated = true;
+            this.completed = false;
+            this.answer = "";
+            emit("truncated");
+            break;
+          }
           if (d.reason.kind !== "completed")
             throw Error(
               "主会话中断 · " +
@@ -293,7 +325,12 @@ export async function runHarness(job, url, send, onControl) {
       } else {
         tree.accept(m.method, m.params);
       }
-      if (tree.ready && !pending.size && !settled) {
+      if (pending.size || settled) return;
+      const continuation = tree.takeContinuation();
+      if (continuation) {
+        clearTimeout(timer);
+        prompt(continuation).catch(fail);
+      } else if (tree.ready) {
         clearTimeout(timer);
         timer = setTimeout(() => {
           if (tree.ready && !pending.size) result.resolve(tree.answer);
@@ -308,7 +345,7 @@ export async function runHarness(job, url, send, onControl) {
       cwd: process.cwd(),
       provider,
       model: job.model,
-      maxTokens: 16384,
+      maxTokens: job.max_tokens,
     });
     if (
       hello.serverInfo?.name !== "deepseek-harness-sdk-runtime" ||

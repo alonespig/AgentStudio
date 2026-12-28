@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { api, type Project, type Provider } from "./api";
 import { useRows } from "./shared";
+import { runFailure } from "./studio";
 import { type Team, teamMembers } from "./team";
 import "./runs.css";
 import {
@@ -230,10 +231,7 @@ function Output({
     if (log.current && follow.current)
       log.current.scrollTop = log.current.scrollHeight;
   }, [rows, tab, actor]);
-  const failure =
-    run.status === "failed"
-      ? [...rows].reverse().find((row) => row.kind === "warning")?.message
-      : undefined;
+  const failure = run.status === "failed" ? runFailure(rows) : undefined;
   const diff = run.diff || "";
   const lines = tab === "diff" ? diff.split("\n") : [];
   async function cancel() {

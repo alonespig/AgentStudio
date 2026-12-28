@@ -7,7 +7,7 @@ from time import monotonic
 from .db import now
 from .environments import Environment
 from .library import worker_bundle
-from .limits import RoleBudget
+from .limits import HARNESS_SECONDS, RoleBudget
 from .sandbox import Sandbox, finalize
 from .snapshots import RunError, source, validate_files
 from .team import repair_prompt
@@ -187,17 +187,24 @@ async def run_harness(run, keys, emit, ws=None):
             emit,
         )
         skills = worker_bundle(run.owner_id, run.skills)
-    budget = RoleBudget("lead", profile, lambda k, s: emit(k, s, "lead"))
+    budget = RoleBudget(
+        "lead",
+        profile,
+        lambda k, s: emit(k, s, "lead"),
+        progress_ceiling=HARNESS_SECONDS,
+    )
     events = Projection(run, emit, budget)
     row = events.members["lead"]
     seed = ws.resume_seed(row, files) if ws else files
     box = Sandbox(run.id, emit, env)
     box.harness_event = events.record
+    box.model_progress = budget.progress
     prompt = [
         (
             "你在 AgentStudio 的断网 Linux 沙箱中。按实际需要自主决定是否委派以及成员数量，简单任务直接完成。"
             "可以用原生 subagent、send_message 和 team_task 工具。大家共享当前文件和 Git 工作区，"
             "分清文件责任，同文件顺序编辑，写前重读，保留他人改动。不要创建/切换分支、提交、推送或创建 worktree。"
+            "大文件分段写入，尽早保存可验证的小改动。如成员因输出过长中断，请核对进度后分段完成剩余工作。"
             "等待成员完成并核对最终文件，运行适用测试。无人值守，给出简洁中文总结和未完成项。"
         )
     ]

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.harness import Projection, new_team
-from app.sandbox import check_request_budget, messages_body
+from app.sandbox import HARNESS_OUTPUT_TOKENS, check_request_budget, messages_body
 from app.snapshots import RunError
 
 
@@ -108,6 +108,15 @@ def test_relay_only_allows_selected_models_and_local_tools():
     }
     body = messages_body(request, ["flash"])
     assert "baseURL" not in body and "headers" not in body and body["stream"]
+    assert body["max_tokens"] == HARNESS_OUTPUT_TOKENS == 65536
+    for requested, expected in [(4096, 4096), (10**10, HARNESS_OUTPUT_TOKENS)]:
+        assert (
+            messages_body({**request, "max_tokens": requested}, ["flash"])["max_tokens"]
+            == expected
+        )
+    for invalid in (0, -1, True, 1.5, "100", None):
+        with pytest.raises(RunError, match="额度"):
+            messages_body({**request, "max_tokens": invalid}, ["flash"])
     with pytest.raises(RunError):
         messages_body(request, ["pro"])
     with pytest.raises(RunError):
@@ -121,7 +130,7 @@ def test_model_budget_is_independent_of_delegation(harness, limit):
         check_request_budget(limit + 1, harness)
 
 
-def native_tokens(model, sequence, tool=None):
+def native_tokens(model, sequence, tool=None, *, truncated=False):
     """Only the network is faked. The SDK, team tools, Bash and sandbox are real."""
     import json
 
@@ -164,12 +173,80 @@ def native_tokens(model, sequence, tool=None):
     yield block(
         "message_delta",
         delta={
-            "stop_reason": "tool_use" if tool else "end_turn",
+            "stop_reason": "max_tokens"
+            if truncated
+            else "tool_use"
+            if tool
+            else "end_turn",
             "stop_sequence": None,
         },
         usage={"output_tokens": 7},
     )
     yield block("message_stop")
+
+
+@pytest.mark.skipif(
+    os.getenv("STUDIO_DOCKER_TEST") != "1", reason="requires Harness sandbox"
+)
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_harness_recovers_a_truncated_tool_call_in_place(monkeypatch, exhausted):
+    from app import sandbox
+    from app.snapshots import b64
+
+    model = "deepseek-v4-pro"
+    requests, drafts, progress, events = [], [], [], []
+
+    async def http(endpoint, body, key, headers):
+        assert body["max_tokens"] == HARNESS_OUTPUT_TOKENS
+        requests.append(body["messages"])
+        seq = len(requests)
+        assert seq <= 4
+        truncated = seq == 2 or (exhausted and seq > 2)
+        if seq == 1:
+            tool = ("bash", {"command": "echo first >> saved.txt"})
+        elif truncated:
+            tool = ("bash", {"command": "echo unsafe >> saved.txt"})
+        elif seq == 3:
+            history = str(body["messages"])
+            assert "echo first" in history and "上一轮输出达到长度上限" in history
+            assert "echo unsafe" not in history
+            tool = ("bash", {"command": "echo second >> saved.txt"})
+        else:
+            tool = None
+        for part in native_tokens(model, seq, tool, truncated=truncated):
+            yield part
+
+    monkeypatch.setattr(sandbox, "upstream", http)
+    box = sandbox.Sandbox(813, lambda *args: events.append(args))
+    box.checkpoint = drafts.append
+    box.model_progress = lambda: progress.append(True)
+    job = {
+        "kind": "run",
+        "engine": "dsh",
+        "model": model,
+        "members": ["deepseek-flash"],
+        "files": {},
+        "skills": {},
+        "names": [],
+        "checkpoints": True,
+        "prompt": "edit in steps",
+    }
+
+    async def execute():
+        return await asyncio.wait_for(box.run(job, "deepseek", "test-credential"), 60)
+
+    if exhausted:
+        with pytest.raises(RunError, match="自动续写两次"):
+            asyncio.run(execute())
+        assert drafts[-1] == {"saved.txt": b64(b"first\n")}
+    else:
+        result = asyncio.run(execute())
+        assert result["answer"] == "done"
+        assert result["files"] == {"saved.txt": b64(b"first\nsecond\n")}
+    assert len(requests) == len(progress) == 4
+    assert sum("正在原会话继续" in message for _, message in events) == (
+        2 if exhausted else 1
+    )
 
 
 @pytest.mark.skipif(

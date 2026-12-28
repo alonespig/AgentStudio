@@ -255,6 +255,17 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth),
       390,
     );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator(".inputBox textarea").fill("legacy-token-test");
+    await page.locator(".footTools input").check();
+    await page.getByTitle("发送", { exact: true }).click();
+    await page.getByText(/主 Agent 的单次输出达到上限/).waitFor();
+    await page.getByRole("button", { name: "从原版本重试" }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      390,
+    );
     assert.deepEqual(errors, []);
     console.log(
       "PASS — login, edit, shared agents, board, member logs, recovery, manual merge, verification, links, mobile",

@@ -28,7 +28,7 @@ async def scenario(schema):
     from app.gitstore import repository
     from app.integrations import vault
     from app.main import app
-    from app.snapshots import b64
+    from app.snapshots import RunError, b64
 
     with engine.begin() as conn:
         if conn.scalar(text("select current_schema()")) != schema:
@@ -86,6 +86,8 @@ async def scenario(schema):
                 }
             ),
         )
+        if "legacy-token-test" in job["prompt"]:
+            raise RunError("Harness 执行中断：主会话中断 · max-tokens")
         if "recovery-test" in job["prompt"]:
             if "draft.py" not in files:
                 self.checkpoint({"draft.py": b64(b"saved = 42\n")})

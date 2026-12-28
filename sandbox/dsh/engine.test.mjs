@@ -86,3 +86,49 @@ test("failed turns cannot export a partial answer", () => {
   assert.throws(() => event("turn/end", { reason: { kind: "error" } }));
   assert.equal(tree.ready, false);
 });
+
+test("a cut-off lead keeps the same team, resumes once per idle and never exports a fragment", () => {
+  const { tree, status, event, finish } = team();
+  tree.accept("subagent.started", { childSessionId: "writer" });
+  event("assistant/message", {
+    message: { content: [{ type: "text", text: "partial" }] },
+  });
+  event("turn/end", { reason: { kind: "max-tokens" } });
+  assert.equal(tree.takeContinuation(), undefined);
+  status("idle");
+  assert.equal(tree.ready, false);
+  assert.equal(tree.answer, "");
+  assert.match(tree.takeContinuation(), /分多次编辑/);
+  status("idle");
+  assert.equal(tree.takeContinuation(), undefined);
+  event("turn/start");
+  finish();
+  assert.equal(tree.ready, false);
+  tree.accept("subagent.finished", { childSessionId: "writer", status: "ok" });
+  assert.equal(tree.ready, true);
+});
+
+test("a turn already awakened by a queued message does not get an extra continuation", () => {
+  const { tree, event, finish } = team();
+  event("turn/end", { reason: { kind: "max-tokens" } });
+  event("turn/start");
+  finish();
+  assert.equal(tree.takeContinuation(), undefined);
+  assert.equal(tree.ready, true);
+});
+
+test("repeated truncations stop without success, child failures stay with the lead", () => {
+  const { tree, event, status } = team();
+  tree.accept("subagent.started", { childSessionId: "child" });
+  event("turn/end", { reason: { kind: "max-tokens" } }, "child");
+  status("idle");
+  assert.equal(tree.takeContinuation(), undefined);
+  for (let i = 0; i < 3; ++i) {
+    event("turn/start");
+    event("turn/end", { reason: { kind: "max-tokens" } });
+    status("idle");
+    if (i < 2) assert.ok(tree.takeContinuation());
+    else assert.throws(() => tree.takeContinuation(), /自动续写两次/);
+    assert.equal(tree.ready, false);
+  }
+});
