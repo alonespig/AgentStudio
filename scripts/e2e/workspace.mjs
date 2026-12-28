@@ -105,14 +105,16 @@ try {
     await page.getByText("contract-42", { exact: true }).first().waitFor();
     assert.equal(await page.locator(".actorLine").count(), 3);
     assert.equal(await page.locator(".mergeBanner").count(), 0);
-    await click("成员图");
-    await page.locator(".react-flow").waitFor();
-    await shot("team-graph");
-    await page
-      .locator(".teamPanel")
-      .getByRole("button", { name: "分工", exact: true })
-      .click();
-    await page.locator(".actorLine").nth(1).click();
+    assert.equal(
+      await page
+        .getByRole("button", { name: /^(成员图|依赖图|分工)$/ })
+        .count(),
+      0,
+    );
+    await page.locator(".peerRoom button").first().click();
+    await page.getByText("A1 执行记录", { exact: true }).waitFor();
+    await page.locator(".actorLine").nth(2).click();
+    await page.getByText("A2 执行记录", { exact: true }).waitFor();
     await page
       .locator(".actorInfo")
       .getByText(/deepseek-flash/)
@@ -125,6 +127,26 @@ try {
     await msg.getByTitle("复制任务链接").click();
     const href = await page.evaluate(() => navigator.clipboard.readText());
     if (!href.startsWith(url + "#/rooms/")) throw Error("wrong url");
+    await page.getByTitle("管理项目").click();
+    await click("任务记录");
+    const filter = page.getByLabel("按成员筛选日志");
+    await filter.selectOption("A1");
+    await page
+      .locator(".agentBrief strong")
+      .filter({ hasText: "后端开发" })
+      .waitFor();
+    const log = page.getByRole("log", { name: "执行日志" });
+    await log.getByText(/contract-42/).waitFor();
+    await filter.selectOption("A2");
+    await page
+      .locator(".agentBrief strong")
+      .filter({ hasText: "补充测试" })
+      .waitFor();
+    assert.equal(await log.getByText(/contract-42/).count(), 0);
+    await filter.selectOption("");
+    await log.getByText(/contract-42/).waitFor();
+    assert.equal(await page.locator(".agentBrief").count(), 0);
+    await shot("run-members");
     await page.goto(href);
     await page.reload();
     await page
@@ -159,7 +181,7 @@ try {
       390,
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(url + "#/rooms/1");
+    await page.locator(".thread button.flex").first().click();
     await page.reload();
     await page.locator(".inputBox textarea").fill("recovery-test");
     await page.locator(".footTools input").check();
@@ -235,7 +257,7 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS — login, edit, shared agents, board, graph, recovery, manual merge, verification, links, mobile",
+      "PASS — login, edit, shared agents, board, member logs, recovery, manual merge, verification, links, mobile",
     );
   } catch (e) {
     await shot("err");

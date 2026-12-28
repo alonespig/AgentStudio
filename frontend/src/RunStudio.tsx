@@ -1,12 +1,4 @@
-import {
-  useState,
-  useEffect,
-  useRef,
-  useLayoutEffect,
-  lazy,
-  Suspense,
-  useCallback,
-} from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import {
   Badge,
   Button,
@@ -30,7 +22,7 @@ import {
 import { toast } from "sonner";
 import { api, type Project, type Provider } from "./api";
 import { useRows } from "./shared";
-import type { Team } from "./AgentGraph";
+import { type Team, teamMembers } from "./team";
 import "./runs.css";
 import {
   Actions,
@@ -47,7 +39,6 @@ import {
   type Delivery,
   type Issue,
 } from "./GitHub";
-const AgentGraph = lazy(() => import("./AgentGraph"));
 
 const labels: Record<string, string> = {
   waiting: "等待",
@@ -56,6 +47,7 @@ const labels: Record<string, string> = {
   running: "执行中",
   cancelling: "停止中",
   cancelled: "已取消",
+  rejected: "已退回",
   succeeded: "已完成",
   failed: "失败",
 };
@@ -71,7 +63,10 @@ const kinds: Record<string, string> = {
   exit: "退出码",
   edit: "编辑",
   output: "输出",
-  text: "Codex",
+  text: "回复",
+  peer: "沟通",
+  checkpoint: "草稿",
+  steer: "补充",
   warning: "异常",
   skill: "Skill",
   diff: "Git",
@@ -171,12 +166,12 @@ function Output({
   const [actor, focus] = useState("");
   const [progress, setProgress] = useState(run.team);
   const team = active(run.status) ? progress : run.team;
-  const agent =
-    actor === "audit" ? team?.audit : team?.agents.find((a) => a.id === actor);
-  const selectAgent = useCallback((id: string) => {
+  const members = team ? teamMembers(team) : [];
+  const agent = members.find((a) => a.id === actor);
+  function selectAgent(id: string) {
     focus(id);
     setTab("logs");
-  }, []);
+  }
   const [rows, setRows] = useState<Entry[]>([]);
   const [issue, setIssue] = useState("");
   const [attempt, retry] = useState(0);
@@ -268,7 +263,7 @@ function Output({
       </div>
       <p className="runMeta">
         {run.vendor === "fixture" ? "固定响应" : run.model} ·{" "}
-        {source(run.repository)}
+        {run.room_id && !run.repository ? "项目工作区" : source(run.repository)}
       </p>
       {run.issue && (
         <a
@@ -311,38 +306,41 @@ function Output({
         <section className="teamBoard" aria-label="团队进度">
           <div className="teamTitle">
             <Users size={16} />
-            <strong>{phases[team.phase]}</strong>
+            <strong>
+              {team.engine === "dsh" && team.phase === "succeeded"
+                ? "执行完成"
+                : phases[team.phase]}
+            </strong>
             <small>
               {team.host} {team.runtime} ·{" "}
               {team.engine === "dsh"
                 ? `子 Agent ${team.agents.filter((a) => a.id !== "lead").length} 个`
                 : `并行上限 ${team.limit}`}
             </small>
-            <button
-              onClick={() => {
-                focus("");
-                setTab("logs");
-              }}
-              aria-pressed={!actor}
-            >
-              全部日志
-            </button>
-          </div>
-          <Suspense fallback={<p className="agentBrief">加载任务图…</p>}>
-            <AgentGraph team={team} actor={actor} select={selectAgent} />
-          </Suspense>
-          <div className="flowKey">
-            <span>连线 · 任务依赖</span>
-            <span>橙色虚线 · 退回</span>
             {team.max_rework !== undefined && (
-              <span>
+              <small>
                 返工{" "}
                 {Math.min(
                   team.max_rework,
                   team.reviews?.filter((r) => !r.approved).length || 0,
                 )}{" "}
                 / {team.max_rework}
-              </span>
+              </small>
+            )}
+            {members.length > 0 && (
+              <select
+                aria-label="按成员筛选日志"
+                value={actor}
+                onChange={(e) => selectAgent(e.target.value)}
+              >
+                <option value="">全部日志</option>
+                {members.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.id === "lead" || a.id === "audit" ? "" : a.id + " "}
+                    {a.title} · {labels[a.status] || a.status}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
           {agent && (
@@ -350,7 +348,7 @@ function Output({
               <strong>{agent.title}</strong> · {agent.analysis && "只读分析 · "}
               {agent.vendor === "fixture" ? "固定响应" : agent.vendor} ·{" "}
               {agent.model}
-              <p>{agent.task}</p>
+              {agent.task !== agent.title && <p>{agent.task}</p>}
               {agent.analysis && agent.validation && (
                 <p style={{ whiteSpace: "pre-wrap" }}>
                   <strong>分析结论</strong>
@@ -414,7 +412,7 @@ function Output({
                   ))}
               </div>
             )}
-          {run.status === "succeeded" && (
+          {run.status === "succeeded" && team.engine !== "dsh" && (
             <div className="integrated">
               <GitMerge size={14} />
               已合并 {run.paths.length} 个文件，等待人工审查
@@ -474,7 +472,11 @@ function Output({
           }}
         >
           {rows
-            .filter((r) => !actor || r.actor === actor)
+            .filter(
+              (r) =>
+                !["budget", "frame"].includes(r.kind) &&
+                (!actor || r.actor === actor),
+            )
             .map((row) => (
               <div className={"logEntry " + row.kind} key={row.id}>
                 <time>{clock(row.time)}</time>
@@ -564,7 +566,7 @@ function Output({
           </Button>
         </p>
       )}
-      {!run.repository && run.verified !== null ? (
+      {!run.room_id && !run.repository && run.verified !== null ? (
         <p className={run.verified ? "passed" : "failed"}>
           {run.verified ? "订单分页回归测试通过" : "订单分页回归测试失败"}
         </p>

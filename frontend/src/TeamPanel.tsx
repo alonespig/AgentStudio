@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { Patch } from "./Branches";
-import { type Agent, type Team } from "./AgentGraph";
+import { type Agent, type Team, teamMembers } from "./team";
 import {
   type Branch,
   type Log,
@@ -22,7 +22,6 @@ import {
   status,
 } from "./studio";
 import "./team-panel.css";
-const Graph = lazy(() => import("./AgentGraph"));
 
 const phases: Record<string, string> = {
   planning: "主 Agent 正在拆分",
@@ -340,10 +339,8 @@ export function TeamPanel({
 }) {
   const team = turn.team!;
   const now = useClock(active(turn.status));
-  const [view, choose] = useState<"list" | "graph">("list");
-  const rows = team.audit ? [...team.agents, team.audit] : team.agents;
+  const rows = teamMembers(team);
   const running = rows.filter((a) => a.status === "running");
-  const selected = rows.find((a) => a.id === actor);
   return (
     <div className="teamPanel">
       {team.engine === "dsh" && (
@@ -383,12 +380,7 @@ export function TeamPanel({
           <summary>成员对话 · {team.messages.length}</summary>
           {team.messages.map((m, i) => (
             <div key={i}>
-              <button
-                onClick={() => {
-                  choose("list");
-                  select(m.sender);
-                }}
-              >
+              <button onClick={() => select(m.sender)}>
                 {m.sender} → {m.target}
               </button>{" "}
               <small>
@@ -400,15 +392,8 @@ export function TeamPanel({
           ))}
         </details>
       )}
-      <div className="tools wrap teamHeading">
+      <div className="teamHeading">
         <strong>{phaseTitle(team)}</strong>
-        <span className="flex" />
-        <button aria-pressed={view === "list"} onClick={() => choose("list")}>
-          分工
-        </button>
-        <button aria-pressed={view === "graph"} onClick={() => choose("graph")}>
-          {team.engine === "dsh" ? "成员图" : "依赖图"}
-        </button>
       </div>
       <div className="tools wrap teamFacts">
         <Clock3 size={13} />
@@ -430,70 +415,53 @@ export function TeamPanel({
         {team.runtime && <span>{team.runtime}</span>}
       </div>
       {!rows.length && <p>等待主 Agent 开始工作</p>}
-      {view === "graph" ? (
-        <>
-          <Suspense fallback="加载依赖图…">
-            <Graph team={team} actor={actor} select={select} />
-          </Suspense>
-          {selected && (
-            <AgentDetails
-              key={selected.id}
-              turn={turn}
-              a={selected}
-              logs={logs}
-              {...actions}
-            />
-          )}
-        </>
-      ) : (
-        rows.map((a) => (
-          <div key={a.id} className="actorItem">
-            <button
-              className="actorLine"
-              data-state={a.status}
-              aria-expanded={a.id === actor}
-              onClick={() => select(a.id === actor ? "" : a.id)}
-            >
-              <span className="actorId">
-                {a.id === "audit" ? "主审" : a.id === "lead" ? "主控" : a.id}
-              </span>
-              <span className="flex">
-                <strong>{a.title}</strong>
+      {rows.map((a) => (
+        <div key={a.id} className="actorItem">
+          <button
+            className="actorLine"
+            data-state={a.status}
+            aria-expanded={a.id === actor}
+            onClick={() => select(a.id === actor ? "" : a.id)}
+          >
+            <span className="actorId">
+              {a.id === "audit" ? "主审" : a.id === "lead" ? "主控" : a.id}
+            </span>
+            <span className="flex">
+              <strong>{a.title}</strong>
+              <small>
+                {team.engine === "dsh"
+                  ? [a.name, a.model].filter(Boolean).join(" · ")
+                  : ((a.engine || turn.session?.engine) === "pi"
+                      ? "Pi"
+                      : "Codex") +
+                    " · " +
+                    (a.name || a.executed_model || a.model)}
+                {a.read_only
+                  ? " · 只读"
+                  : a.paths.length
+                    ? " · " + a.paths.length + " 文件"
+                    : ""}
+                {(a.attempt ?? 0) > 1 ? " · 第 " + a.attempt + " 次" : ""}
+              </small>
+            </span>
+            <span className="actorState">
+              {pending(a, team)}
+              {a.started && (a.finished || a.status === "running") && (
                 <small>
-                  {team.engine === "dsh"
-                    ? [a.name, a.model].filter(Boolean).join(" · ")
-                    : ((a.engine || turn.session?.engine) === "pi"
-                        ? "Pi"
-                        : "Codex") +
-                      " · " +
-                      (a.name || a.executed_model || a.model)}
-                  {a.read_only
-                    ? " · 只读"
-                    : a.paths.length
-                      ? " · " + a.paths.length + " 文件"
-                      : ""}
-                  {(a.attempt ?? 0) > 1 ? " · 第 " + a.attempt + " 次" : ""}
+                  {elapsed(
+                    a.started,
+                    a.finished ? Date.parse(a.finished) : now,
+                  )}
                 </small>
-              </span>
-              <span className="actorState">
-                {pending(a, team)}
-                {a.started && (a.finished || a.status === "running") && (
-                  <small>
-                    {elapsed(
-                      a.started,
-                      a.finished ? Date.parse(a.finished) : now,
-                    )}
-                  </small>
-                )}
-              </span>
-              <ChevronRight size={13} />
-            </button>
-            {actor === a.id && (
-              <AgentDetails turn={turn} a={a} logs={logs} {...actions} />
-            )}
-          </div>
-        ))
-      )}
+              )}
+            </span>
+            <ChevronRight size={13} />
+          </button>
+          {actor === a.id && (
+            <AgentDetails turn={turn} a={a} logs={logs} {...actions} />
+          )}
+        </div>
+      ))}
       {team.reviews?.map((v) => (
         <details key={v.round} open={!v.approved}>
           <summary>
@@ -502,14 +470,7 @@ export function TeamPanel({
           <p>{v.summary}</p>
           {v.findings.map((f) => (
             <p key={f.agent}>
-              <button
-                onClick={() => {
-                  choose("list");
-                  select(f.agent);
-                }}
-              >
-                {f.agent}
-              </button>
+              <button onClick={() => select(f.agent)}>{f.agent}</button>
               {f.feedback}
             </p>
           ))}
