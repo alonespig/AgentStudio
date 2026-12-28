@@ -118,7 +118,11 @@ function Message({
   const answer =
     t.session?.answer ||
     logs
-      .filter((v) => v.kind === "text" && !v.actor)
+      .filter(
+        (v) =>
+          v.kind === "text" &&
+          (!v.actor || (t.team?.engine === "dsh" && v.actor === "lead")),
+      )
       .map((v) => v.message)
       .join("");
   const usage = t.session?.usage || [];
@@ -203,17 +207,31 @@ function Message({
         {t.session?.plan && (
           <button
             className="primary"
-            onClick={() => seed({ text: t.prompt, turn: t })}
+            onClick={() =>
+              seed({
+                text: t.session?.plan
+                  ? t.prompt +
+                    "\n" +
+                    t.session.plan
+                      .map((item) => item.title + " " + item.task)
+                      .join("\n")
+                  : t.prompt,
+                turn: t,
+              })
+            }
           >
-            编辑并执行计划
+            按计划继续
           </button>
         )}
-        {t.team && (
-          <button onClick={() => inspect("协作")}>
-            <Network size={14} />
-            查看分工
-          </button>
-        )}
+        {t.team &&
+          (t.team.engine !== "dsh" ||
+            t.team.agents.length > 1 ||
+            Object.keys(t.team.board ?? {}).length > 0) && (
+            <button onClick={() => inspect("协作")}>
+              <Network size={14} />
+              查看分工
+            </button>
+          )}
         {t.session?.preview && (
           <button onClick={() => inspect("检查")}>查看截图</button>
         )}
@@ -357,7 +375,8 @@ function Inspector({
             />
           ) : (
             <p>
-              当前为单 Agent 任务。选择「先规划」或「团队执行」可查看依赖图。
+              本轮为单人任务。选择 DeepSeek 模型并使用自动开发，主 Agent
+              可按需邀请成员。
             </p>
           )}
           <h3>{actor || "全部"} 执行记录</h3>
@@ -747,7 +766,7 @@ export default function Workbench({
                   让主 Agent 规划
                 </button>
                 <button onClick={() => seedText({ text: "", action: "team" })}>
-                  自己分配子任务
+                  配置自动协作
                 </button>
               </div>
             )}

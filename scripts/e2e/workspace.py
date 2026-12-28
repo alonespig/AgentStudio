@@ -94,22 +94,39 @@ async def scenario(schema):
             assert files["draft.py"] == b64(b"saved = 42\n")
             files["draft.py"] = b64(b"saved = 42\nverified = True\n")
             answer = "Recovered draft"
-        elif "现在只读协助" in job["prompt"]:
-            answer = "contract-42"
-        elif "最终代码审查" in job["prompt"]:
-            if not {"main.py", "test_main.py"} <= files.keys():
-                raise AssertionError("missing agent contribution")
-            answer = json.dumps(
-                {"approved": True, "summary": "Both files verified", "findings": []}
-            )
-        elif "add-test" in job["prompt"] and "contract-42" not in job["prompt"]:
-            assert job["engine"] == "pi"
-            answer = "STUDIO_ASK A1 confirm"
         elif "add-test" in job["prompt"]:
+            assert job["engine"] == "dsh" and job["members"][0] == "deepseek-flash"
+            emit = self.harness_event
+            for actor in ["A1", "A2"]:
+                emit({"event": "start", "actor": actor})
+                emit({"event": "model", "actor": actor, "model": job["members"][0]})
+                emit(
+                    {
+                        "event": "label",
+                        "actor": actor,
+                        "title": "后端开发" if actor == "A1" else "补充测试",
+                    }
+                )
+            emit(
+                {"event": "peer", "actor": "A1", "target": "A2", "text": "contract-42"}
+            )
+            emit(
+                {
+                    "event": "task",
+                    "actor": "lead",
+                    "key": "task-1",
+                    "state": "completed",
+                    "owner": "A1",
+                    "title": "实现接口",
+                }
+            )
+            assert "main.py" in files
             files["test_main.py"] = b64(
                 b"from main import answer\n\ndef test_answer():\n    assert answer() == 42\n"
             )
-            answer = "Test added"
+            for actor in ["A1", "A2"]:
+                emit({"event": "finish", "actor": actor, "success": True})
+            answer = "Both files verified"
         else:
             files["main.py"] = b64(b"def answer():\n    return 42\n")
             answer = "Code added"

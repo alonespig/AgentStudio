@@ -178,6 +178,10 @@
   max-height: 25vh;
 }
 .autoTeam {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
   margin-top: 6px;
   color: var(--hint);
   line-height: 1.6;

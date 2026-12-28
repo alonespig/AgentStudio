@@ -313,7 +313,9 @@ function Output({
             <Users size={16} />
             <strong>{phases[team.phase]}</strong>
             <small>
-              {team.host} {team.runtime} · 并行上限 {team.limit}
+              {team.host} {team.runtime} ·{" "}
+              {team.engine === "dsh" ? "子 Agent 驻留上限" : "并行上限"}{" "}
+              {team.limit}
             </small>
             <button
               onClick={() => {
@@ -596,11 +598,13 @@ export function RunStudio({
   const [share, confirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const offline = mode === "fixture";
-  const options = providers.items.flatMap((p) =>
-    p.models
-      .filter((m) => /^[\w.:-]{1,140}$/.test(m))
-      .map((model) => ({ model, vendor: p.vendor })),
-  );
+  const options = providers.items
+    .filter((p) => !multi || p.vendor === "deepseek")
+    .flatMap((p) =>
+      p.models
+        .filter((m) => /^[\w.:-]{1,140}$/.test(m))
+        .map((model) => ({ model, vendor: p.vendor })),
+    );
   const chosen = options.find((x) => x.vendor + "/" + x.model === choice);
   const candidates = pool
     .map((value) => options.find((x) => x.vendor + "/" + x.model === value))
@@ -780,7 +784,11 @@ export function RunStudio({
             <>
               {providers.state ||
                 (!options.length ? (
-                  <p>请先到「模型连接」添加密钥并测试连接。</p>
+                  <p>
+                    {multi
+                      ? "团队协作需要验证 DeepSeek 模型，也可以切换到单 Agent。"
+                      : "请先到「模型连接」添加密钥并测试连接。"}
+                  </p>
                 ) : (
                   <label>
                     {multi ? "主 Agent · 规划与审查" : "执行模型"}
@@ -791,7 +799,7 @@ export function RunStudio({
                         confirm(false);
                       }}
                     >
-                      <option value="">选择支持 Responses 的模型</option>
+                      <option value="">选择已连接的模型</option>
                       {options.map((x) => (
                         <option
                           key={x.vendor + "/" + x.model}
@@ -806,10 +814,7 @@ export function RunStudio({
               {multi && !!options.length && (
                 <div className="pool">
                   <strong>子 Agent 可用模型</strong>
-                  <p>
-                    主 Agent
-                    会从这里选择模型并自动分工。可以混用供应商，也可以复用同一个模型。
-                  </p>
+                  <p>Harness 自主决定是否分工，首个模型为默认子模型。</p>
                   {pool.map((value, i) => (
                     <div className="modelSlot" key={i}>
                       <select
@@ -886,16 +891,10 @@ export function RunStudio({
             </>
           )}
           {!offline && project.repository && (
-            <p>
-              从 npm 和 PyPI 官方源准备项目依赖。每个 Agent
-              在独立断网沙箱中开发，完成后自动构建、测试和检查。
-            </p>
+            <p>从 npm 和 PyPI 官方源准备项目依赖，在断网沙箱中开发并检查。</p>
           )}
           {multi && !offline && (
-            <p>
-              主 Agent 审查合并前的改动，最多自动返工 2
-              轮。未通过时保留子任务补丁。
-            </p>
+            <p>共享工作区中的改动汇总为一份补丁。审批前不会推送到 GitHub。</p>
           )}
           <div>
             {project.skills.map((name) => (

@@ -52,6 +52,7 @@ export type Turn = Run & {
   session?: {
     branch: string;
     head: string;
+    commit?: string;
     source_run?: number;
     stop_reason?: { phase: string; seconds: number };
     recovery?: { drafts: string[]; completed: string[] };

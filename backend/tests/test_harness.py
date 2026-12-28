@@ -1,4 +1,5 @@
 import asyncio
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -115,3 +116,119 @@ def test_relay_only_allows_selected_models_and_local_tools():
                 model_chunks("deepseek", "pro", request, "test", 121, members=["flash"])
             )
         )
+
+
+def native_tokens(model, sequence, tool=None):
+    """Only the network is faked. The SDK, team tools, Bash and sandbox are real."""
+    import json
+
+    def block(kind, **fields):
+        return (
+            "event: "
+            + kind
+            + "\ndata: "
+            + json.dumps({"type": kind, **fields})
+            + "\n\n"
+        ).encode()
+
+    yield block(
+        "message_start",
+        message={
+            "id": f"msg{sequence}",
+            "model": model,
+            "type": "message",
+            "role": "assistant",
+            "content": [],
+            "usage": {"input_tokens": 50, "output_tokens": 0},
+        },
+    )
+    if tool:
+        name, attrs = tool
+        start = {"type": "tool_use", "id": f"tool{sequence}", "name": name, "input": {}}
+        delta = {"type": "input_json_delta", "partial_json": json.dumps(attrs)}
+    else:
+        start = {"type": "text", "text": ""}
+        delta = {"type": "text_delta", "text": "done"}
+    yield block("content_block_start", index=0, content_block=start)
+    yield block("content_block_delta", index=0, delta=delta)
+    yield block("content_block_stop", index=0)
+    yield block(
+        "message_delta",
+        delta={
+            "stop_reason": "tool_use" if tool else "end_turn",
+            "stop_sequence": None,
+        },
+        usage={"output_tokens": 7},
+    )
+    yield block("message_stop")
+
+
+@pytest.mark.skipif(
+    os.getenv("STUDIO_DOCKER_TEST") != "1", reason="requires Harness sandbox"
+)
+def test_real_harness_shared_checkout(monkeypatch):
+    from app import sandbox
+    from app.snapshots import b64
+
+    records = []
+    calls = []
+    lead = "deepseek-v4-pro"
+    worker = "deepseek-flash"
+
+    async def http(endpoint, body, key, headers):
+        assert endpoint == "https://api.deepseek.com/anthropic/v1/messages"
+        assert key == "test-credential" and key not in str(body)
+        tools = {t["name"] for t in body["tools"]}
+        assert {"subagent", "send_message", "team_task_create"} <= tools
+        model = body["model"]
+        calls.append(model)
+        tool = None
+        if calls == [lead]:
+            tool = (
+                "subagent",
+                {
+                    "name": "writer",
+                    "description": "Write shared file",
+                    "prompt": "write the file",
+                },
+            )
+        elif model == worker and calls.count(worker) == 1:
+            tool = ("bash", {"command": "cat input.txt > output.txt"})
+        elif (
+            model == lead
+            and any(
+                m.get("role") == "user" and "Background subagent" in str(m)
+                for m in body["messages"]
+            )
+            and "cat output.txt" not in str(body["messages"])
+        ):
+            tool = ("bash", {"command": "cat output.txt"})
+        assert len(calls) <= 9
+        for part in native_tokens(model, len(calls), tool):
+            yield part
+
+    monkeypatch.setattr(sandbox, "upstream", http)
+    box = sandbox.Sandbox(811, lambda *_: None)
+    box.harness_event = records.append
+    files = {"input.txt": b64(b"shared-output\n")}
+    job = {
+        "kind": "run",
+        "engine": "dsh",
+        "files": files,
+        "skills": {},
+        "names": [],
+        "model": lead,
+        "members": [worker],
+        "limit": 8,
+        "prompt": "check collaboration",
+    }
+    result = asyncio.run(box.run(job, "deepseek", "test-credential"))
+    assert result["files"] == {**files, "output.txt": files["input.txt"]}
+    assert result["answer"] == "done" and worker in calls
+    assert any(
+        m["event"] == "finish" and m["success"] and m["actor"] == "A1" for m in records
+    )
+    assert any(
+        m["event"] == "output" and m["actor"] == "lead" and "shared-output" in m["text"]
+        for m in records
+    )

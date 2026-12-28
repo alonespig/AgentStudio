@@ -36,6 +36,14 @@ const phases: Record<string, string> = {
   cancelled: "已停止",
   succeeded: "执行完成",
 };
+function phaseTitle(team: Team) {
+  if (team.engine === "dsh") {
+    if (team.phase === "developing")
+      return team.agents.length > 1 ? "共享工作区协作中" : "主 Agent 工作中";
+    if (team.phase === "integrating") return "检查共享改动";
+  }
+  return phases[team.phase] || team.phase;
+}
 function pending(a: Agent, team: Team) {
   if (a.asking) return "求助 " + a.asking;
   if (a.status !== "waiting") return status[a.status] || a.status;
@@ -68,7 +76,7 @@ export function Progress({ team, onOpen }: { team: Team; onOpen: () => void }) {
   return (
     <button className="teamProgress" onClick={onOpen}>
       <LoaderCircle size={14} />
-      <strong>{phases[team.phase] || team.phase}</strong>
+      <strong>{phaseTitle(team)}</strong>
       <span className="flex ellipsis">
         {agents
           .filter((a) => a.status === "running")
@@ -223,9 +231,10 @@ function AgentDetails({
   const events = logs.filter((l) => l.actor === a.id);
   const usage = turn.session?.usage?.filter((u) => u.actor === a.id) || [];
   const current = branches.find((b) => b.name === a.branch);
-  const calls = events.filter(
-    (l) => l.kind === "status" && l.message.match(/^第 \d+ 轮/),
-  ).length;
+  const calls =
+    a.calls ??
+    events.filter((l) => l.kind === "status" && l.message.match(/^第 \d+ 轮/))
+      .length;
   const last = events
     .filter((e) =>
       ["status", "command", "warning", "summary", "edit", "test"].includes(
@@ -264,7 +273,7 @@ function AgentDetails({
   }
   return (
     <div className="actorInfo">
-      <p>{a.task}</p>
+      {a.task !== a.title && <p>{a.task}</p>}
       {turn.team?.routes?.[a.id] && (
         <p>模型分配 · {turn.team.routes[a.id].reason}</p>
       )}
@@ -337,6 +346,38 @@ export function TeamPanel({
   const selected = rows.find((a) => a.id === actor);
   return (
     <div className="teamPanel">
+      {team.engine === "dsh" && (
+        <div className="sharedSummary">
+          <strong>共享工作区</strong>
+          <span>{turn.session?.branch.split("/").pop()}</span>
+          <p>
+            {active(turn.status)
+              ? "所有成员共用一份代码。可向主 Agent 补充要求。"
+              : turn.session?.commit
+                ? "已保存到当前分支。可在「检查」中审查整份改动。"
+                : turn.status === "succeeded"
+                  ? "本轮没有文件改动。"
+                  : "本轮没有提交，原工作区保持不变。"}
+          </p>
+          {Object.entries(team.board ?? {})
+            .filter(([, v]) => v.status !== "deleted")
+            .map(([key, v]) => (
+              <div key={key} className="boardRow">
+                <span>{v.owner || "待认领"}</span>
+                <span>{v.title}</span>
+                <small>
+                  {(
+                    {
+                      completed: "已完成",
+                      pending: "待处理",
+                      in_progress: "进行中",
+                    } as Record<string, string>
+                  )[v.status] || v.status}
+                </small>
+              </div>
+            ))}
+        </div>
+      )}
       {!!team.messages?.length && (
         <details open className="peerRoom">
           <summary>成员对话 · {team.messages.length}</summary>
@@ -360,13 +401,13 @@ export function TeamPanel({
         </details>
       )}
       <div className="tools wrap teamHeading">
-        <strong>{phases[team.phase] || team.phase}</strong>
+        <strong>{phaseTitle(team)}</strong>
         <span className="flex" />
         <button aria-pressed={view === "list"} onClick={() => choose("list")}>
           分工
         </button>
         <button aria-pressed={view === "graph"} onClick={() => choose("graph")}>
-          依赖图
+          {team.engine === "dsh" ? "成员图" : "依赖图"}
         </button>
       </div>
       <div className="tools wrap teamFacts">
@@ -378,7 +419,13 @@ export function TeamPanel({
           )}
         </span>
         <span>
-          并发 {running.length} / {team.limit}
+          {team.engine === "dsh"
+            ? "子 Agent " +
+              Math.max(0, rows.length - 1) +
+              " 个，运行中 " +
+              running.filter((a) => a.id !== "lead").length +
+              " 个"
+            : "并发 " + running.length + " / " + team.limit}
         </span>
         {team.runtime && <span>{team.runtime}</span>}
       </div>
@@ -413,8 +460,13 @@ export function TeamPanel({
               <span className="flex">
                 <strong>{a.title}</strong>
                 <small>
-                  {(a.engine || turn.session?.engine) === "pi" ? "Pi" : "Codex"}{" "}
-                  · {a.name || a.executed_model || a.model}
+                  {team.engine === "dsh"
+                    ? [a.name, a.model].filter(Boolean).join(" · ")
+                    : ((a.engine || turn.session?.engine) === "pi"
+                        ? "Pi"
+                        : "Codex") +
+                      " · " +
+                      (a.name || a.executed_model || a.model)}
                   {a.read_only
                     ? " · 只读"
                     : a.paths.length

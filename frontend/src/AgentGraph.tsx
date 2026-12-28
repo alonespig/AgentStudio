@@ -34,6 +34,7 @@ export type Agent = {
   vendor: string;
   paths: string[];
   depends_on: number[];
+  calls?: number;
   attempt?: number;
   started?: string;
   finished?: string;
@@ -60,6 +61,8 @@ export type Review = {
   findings: { agent: string; feedback: string }[];
 };
 export type Team = {
+  engine?: string;
+  board?: Record<string, { title: string; status: string; owner?: string }>;
   limit: number;
   phase: string;
   agents: Agent[];

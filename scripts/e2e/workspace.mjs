@@ -63,7 +63,7 @@ try {
     await page.locator(".inputBox textarea").fill("开发前后端并新增单元测试");
     await page.locator(".autoTeam").waitFor();
     await page.locator(".inputBox textarea").fill("修复小问题");
-    assert.equal(await page.locator(".autoTeam").count(), 0);
+    assert.equal(await page.locator(".autoTeam").count(), 1);
     await page
       .locator(".inputBox textarea")
       .fill("创建一个简单的 Python 入口文件");
@@ -78,78 +78,61 @@ try {
     await page.locator(".view-lines").first().click();
     await page.keyboard.press("Control+End");
     await page.keyboard.insertText("# edit");
+    await page.locator("[data-unsaved=true]").waitFor();
     await page.keyboard.press("Control+s");
     await page.locator("[data-unsaved=false]").waitFor();
     await page.getByTitle("分支", { exact: true }).click();
     await page.locator(".patch").waitFor();
     await shot("patch");
-    await page.getByTitle("手动创建子任务").click();
-    await page.locator(".job input").first().fill("编写接口");
+    await page.getByTitle("配置子模型").click();
     await page
-      .locator(".job textarea")
-      .first()
-      .fill("实现 FastAPI 的路由并编写测试");
-    await click("添加子任务");
-    await page
-      .locator(".job")
-      .nth(1)
-      .getByPlaceholder("子任务名称")
-      .fill("测试");
-    await page.locator(".job").nth(1).locator("textarea").fill("add-test");
-    await page.getByLabel("子任务引擎").nth(1).selectOption("pi");
-    await shot("tasks");
-    await page.locator(".inputBox textarea").fill("为 Python 项目实现功能");
-    await page.getByTitle("发送", { exact: true }).click();
-    await page
-      .locator(".message")
-      .nth(1)
-      .getByText("已完成", { exact: true })
+      .locator(".harnessConfig")
+      .getByText("DeepSeek Harness")
       .waitFor();
-    await page.waitForTimeout(500);
+    assert.equal(await page.locator(".harnessConfig input:checked").count(), 2);
+    await shot("tasks");
+    await page.getByTitle("配置子模型").click();
+    await page.locator(".inputBox textarea").fill("add-test");
+    await page.getByTitle("发送", { exact: true }).click();
+    const msg = page.locator(".message").nth(1);
+    await msg
+      .locator(".markdown")
+      .getByText("Both files verified", { exact: true })
+      .waitFor();
     if (!(await page.locator(".teamPanel").isVisible()))
-      await page.getByTitle("协作", { exact: true }).click();
-    await page.locator(".teamPanel").waitFor();
-    await page.locator(".peerRoom").getByText("contract-42").waitFor();
-    await shot("collaboration");
-    await page.locator(".actorLine").nth(1).click();
-    await click("查看补丁");
-    await page.locator(".actorInfo .patch").waitFor();
-    await click("依赖图");
+      await msg.getByRole("button", { name: "查看分工" }).click();
+    await page.locator(".sharedSummary").getByText("实现接口").waitFor();
+    await page.getByText("contract-42", { exact: true }).first().waitFor();
+    assert.equal(await page.locator(".actorLine").count(), 3);
+    assert.equal(await page.locator(".mergeBanner").count(), 0);
+    await click("成员图");
     await page.locator(".react-flow").waitFor();
+    await shot("team-graph");
     await page
       .locator(".teamPanel")
       .getByRole("button", { name: "分工", exact: true })
       .click();
-    await page.getByText("主审通过 · 2 个分支").waitFor();
-    await page.getByTitle("收起", { exact: true }).click();
-    await page.getByRole("button", { name: "审查并合并 2 个分支" }).waitFor();
-    await shot("delivery");
-    await click("审查并合并 2 个分支");
-    assert(
-      await page
-        .getByRole("button", { name: "确认合入工作区并检查" })
-        .isDisabled(),
-    );
-    await page.locator(".deliveryBody input[type=checkbox]").check();
-    await shot("merge");
-    await click("确认合入工作区并检查");
+    await page.locator(".actorLine").nth(1).click();
     await page
-      .locator(".message")
-      .nth(2)
-      .getByText("已完成", { exact: true })
+      .locator(".actorInfo")
+      .getByText(/deepseek-flash/)
+      .first()
       .waitFor();
-    await shot("check");
+    await shot("team");
     await page
       .context()
       .grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.getByTitle("复制任务链接").nth(1).click();
+    await msg.getByTitle("复制任务链接").click();
     const href = await page.evaluate(() => navigator.clipboard.readText());
     if (!href.startsWith(url + "#/rooms/")) throw Error("wrong url");
     await page.goto(href);
-    await page.locator(".mergeBanner").getByText("查看检查 #3").waitFor();
     await page.reload();
-    await page.locator(".mergeBanner").getByText("查看检查 #3").click();
-    await page.getByText("来自团队任务 #2 的合并检查").waitFor();
+    await page
+      .locator(".message")
+      .nth(1)
+      .locator(".markdown")
+      .getByText("Both files verified")
+      .waitFor();
     await page.getByTitle("文件", { exact: true }).click();
     await click("启动终端与预览");
     const cli = page.getByLabel("终端命令");
@@ -166,7 +149,7 @@ try {
     await click("添加记忆");
     await page.getByText(/置顶.*项目共享测试/).waitFor();
     await page.keyboard.press("Escape");
-    await page.getByTitle("手动创建子任务").click();
+    await page.getByTitle("配置子模型").click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTitle("收起", { exact: true }).click();
     await shot("mobile");
@@ -195,8 +178,15 @@ try {
       .waitFor();
     await shot("recover");
     await click("确认从草稿继续");
-    await page.locator(".markdown").getByText("Recovered draft", { exact: true }).waitFor();
-    await page.locator(".message").last().getByText("已完成",{exact:true}).waitFor();
+    await page
+      .locator(".markdown")
+      .getByText("Recovered draft", { exact: true })
+      .waitFor();
+    await page
+      .locator(".message")
+      .last()
+      .getByText("已完成", { exact: true })
+      .waitFor();
     const apiCall = async (suffix, body) => {
       const r = await page.request.fetch(url + "api/rooms/1" + suffix, {
         method: body ? "POST" : "GET",
@@ -207,6 +197,7 @@ try {
       return r.json();
     };
     const main = (await apiCall("")).branches[0];
+    assert.equal((await apiCall("")).branches.length, 1);
     for (const id of ["one", "two"]) {
       const row = await apiCall("/changes", {
         branch: main.name,
@@ -244,7 +235,7 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS — login, edit, two-agent review, graph, merge, verification, links, mobile",
+      "PASS — login, edit, shared agents, board, graph, recovery, manual merge, verification, links, mobile",
     );
   } catch (e) {
     await shot("err");
