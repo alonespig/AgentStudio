@@ -160,7 +160,9 @@ class Workspace:
             )
             head = git.commit(b["name"], after, row["title"], parent)
             room.branches = [
-                {**b, "base": parent, "head": head} if v == b else v
+                {**b, "base": parent, "head": head, "has_changes": True}
+                if v == b
+                else v
                 for v in room.branches
             ]
             row["commit"] = head

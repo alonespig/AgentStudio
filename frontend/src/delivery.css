@@ -1,0 +1,128 @@
+.handoff {
+  width: calc(100% - 36px);
+  max-width: 780px;
+  margin: 0 auto 6px;
+  padding: 12px 15px;
+  border: 1px solid var(--gray-6);
+  border-radius: 6px;
+  background: var(--rail);
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.deliveryHead,
+.deliveryTitle strong,
+.route,
+.handoff > small,
+.branchPick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.deliveryHead {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.deliveryTitle {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.deliveryTitle strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.deliveryTitle strong svg {
+  color: var(--hint);
+}
+.route {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.handoff > small {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.handoff .warn {
+  color: var(--amber-11);
+}
+.handoff.expanded {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.discussion:has(.handoff.expanded) > .timeline,
+.discussion:has(.handoff.expanded) > .composer,
+.discussion:has(.handoff.expanded) > .bottom {
+  display: none;
+}
+.deliveryBody {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 14px 0 4px;
+  min-width: 0;
+}
+.deliveryBody p {
+  line-height: 1.65;
+  margin: 0 0 12px;
+}
+.deliveryBody .patch {
+  background: var(--page);
+  max-height: 48vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+.deliveryBody label {
+  display: block;
+  margin: 10px 0;
+}
+.deliveryBody .conflict textarea {
+  width: 100%;
+}
+.deliveryBody pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.branchPick {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+.branchPick small {
+  display: block;
+  color: var(--muted);
+}
+.deliveryBody [role="alert"] {
+  color: var(--red-11);
+}
+.handoff .secondaryRoute {
+  color: var(--hint);
+  font-size: 12px;
+  margin-top: 6px;
+}
+.handoff input {
+  accent-color: var(--indigo-9);
+}
+.bench .handoff button.primary {
+  padding: 8px 12px;
+}
+@media (max-width: 680px) {
+  .handoff {
+    width: calc(100% - 24px);
+    padding: 9px 11px;
+  }
+  .deliveryHead > .primary {
+    flex: auto;
+    justify-content: center;
+  }
+  .route {
+    font-size: 11px;
+  }
+  .deliveryBody .patch {
+    max-height: 42vh;
+  }
+}

@@ -101,7 +101,15 @@ def add_branch(room, git, base, files, title, slug, **extra):
     if len(room.branches) >= 100 or any(b["name"] == name for b in room.branches):
         raise RunError("分支重名或已达 100 个分支上限")
     sha = git.commit(name, files, title, base)
-    row = dict(name=name, head=sha, base=base, title=title, state="open", **extra)
+    row = dict(
+        name=name,
+        head=sha,
+        base=base,
+        title=title,
+        state="open",
+        has_changes=False,
+        **extra,
+    )
     room.branches = [*room.branches, row]
     return row
 
@@ -113,6 +121,8 @@ def advance(room, git, branch, files, title, *parents):
         "head": sha,
         "state": "main" if branch["state"] == "main" else "open",
     }
+    if branch["state"] != "main":
+        branch["has_changes"] = files != git.files(branch["base"])
     branch.pop("review", None)
     room.branches = [
         branch if b["name"] == branch["name"] else b for b in room.branches
@@ -236,6 +246,7 @@ def context(db, room):
 
 @router.get("/rooms/{cid}")
 def detail(cid: int, user: Current, db: DB, branch: str = "", before: int = 2147483647):
+    from .handoff import handoff
     from .runs import Summary
 
     room = room_for(db, user.id, cid)
@@ -252,6 +263,7 @@ def detail(cid: int, user: Current, db: DB, branch: str = "", before: int = 2147
     return dict(
         **Info.model_validate(room, from_attributes=True).model_dump(),
         memory=room.memory,
+        handoff=handoff(db, room),
         repository=room.repository,
         branches=room.branches,
         files=sorted(files),

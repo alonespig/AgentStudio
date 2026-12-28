@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { api, type Project } from "./api";
 import { Composer, type Seed } from "./Composer";
 import { Knowledge } from "./Knowledge";
+import { DeliveryBar } from "./DeliveryBar";
 import { Desktop } from "./Desktop";
 import { Files } from "./Files";
 import { Branches, Patch } from "./Branches";
@@ -272,11 +273,13 @@ function Inspector({
   branches,
   disabled,
   goBranch,
+  onDelivery,
   onCheck,
 }: {
   branches: Branch[];
   disabled: boolean;
   goBranch: (name: string) => void;
+  onDelivery: () => void;
   onCheck: (id: number) => void;
   turn?: Turn;
   tab: string;
@@ -367,7 +370,14 @@ function Inspector({
           {r.diff ? <Patch value={r.diff} /> : <p>当前没有可展示的补丁。</p>}
           {r.repository && (r.session?.publish_head || r.repair) ? (
             <>
-              <Approval run={r} visible update={(v) => set(v as Turn)} />
+              <Approval
+                run={r}
+                visible
+                update={(v) => {
+                  set({ ...r, ...v } as Turn);
+                  onDelivery();
+                }}
+              />
               <Actions run={r} update={(v) => set(v as Turn)} jump={jump} />
             </>
           ) : (
@@ -401,7 +411,7 @@ export default function Workbench({
 }) {
   const [room, set] = useState<Room>(),
     [problem, error] = useState(""),
-    [panel, display] = useState(innerWidth > 1090 ? "文件" : ""),
+    [panel, display] = useState(""),
     [name, branch] = useState(""),
     [logs, log] = useState<Log[]>([]),
     [seed, fill] = useState<Seed>(),
@@ -611,6 +621,35 @@ export default function Workbench({
               <RefreshCw size={13} />
             </button>
           </div>
+          {!live && room.handoff && (
+            <DeliveryBar
+              key={[
+                room.id,
+                room.handoff.head,
+                room.handoff.run,
+                JSON.stringify(room.branches),
+              ].join("/")}
+              room={room}
+              reload={(main) => {
+                if (main) {
+                  follow.current = true;
+                  tab("");
+                  focus(undefined);
+                  replace(undefined);
+                }
+                void load(main ? "" : name);
+              }}
+              inspect={(n) => {
+                focus(n);
+                replace(undefined);
+                tab("协作");
+              }}
+              jump={(n) => {
+                jump(n);
+                tab("检查");
+              }}
+            />
+          )}
           <div
             className="timeline"
             ref={scroll}
@@ -787,6 +826,7 @@ export default function Workbench({
                   tab("检查");
                   void load("");
                 }}
+                onDelivery={() => void load()}
                 jump={jump}
               />
             )}

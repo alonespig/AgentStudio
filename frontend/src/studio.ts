@@ -66,7 +66,18 @@ export type Turn = Run & {
   };
   team: (NonNullable<Run["team"]> & { pool: Agent[] }) | null;
 };
+export type Handoff = {
+  action: string;
+  head: string;
+  run?: number;
+  branches?: string[];
+  files?: number;
+  checks?: string;
+  url?: string;
+  publication?: Omit<Handoff, "head">;
+};
 export type Room = Meta & {
+  handoff?: Handoff;
   repository: Project["repository"];
   memory: string;
   branches: Branch[];

@@ -358,7 +358,7 @@ export function Composer({
         change("solo");
       }
       reload(t);
-      if (check || multi) setPanel(check ? "检查" : "协作");
+      if (check || multi) setPanel("");
     } catch (e) {
       fail(e);
     } finally {

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { GitBranch, GitMerge, Download, Plus, RotateCcw } from "lucide-react";
 import { api } from "./api";
 import { type Room, type Branch, type Edit, fail, status } from "./studio";
-type Conflict = {
+export type Conflict = {
   ours: string | null;
   theirs: string | null;
   base: string | null;
@@ -14,13 +14,13 @@ type Review = {
   patch: string;
   conflicts: Record<string, Conflict>;
 };
-const decode = (s: string | null) =>
+export const decode = (s: string | null) =>
   s === null
     ? "（删除文件）"
     : new TextDecoder().decode(
         Uint8Array.from(atob(s), (v) => v.charCodeAt(0)),
       );
-function encode(s: string) {
+export function encode(s: string) {
   let data = "";
   for (const n of new TextEncoder().encode(s)) data += String.fromCharCode(n);
   return btoa(data);
@@ -183,7 +183,10 @@ export function Branches({
                   <details>
                     <summary>查看双方版本</summary>
                     <pre>
-                      集成分支\n{decode(c.ours)}\n子任务\n{decode(c.theirs)}
+                      {"集成分支\n" +
+                        decode(c.ours) +
+                        "\n子任务\n" +
+                        decode(c.theirs)}
                     </pre>
                   </details>
                   <div className="tools wrap">
