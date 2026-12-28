@@ -65,16 +65,17 @@ test("early idle, multiple children and later follow-up cannot race the final sn
   assert.equal(messages.find((e) => e.event === "peer").actor, "A1");
   assert.equal(messages.find((e) => e.event === "peer").target, "lead");
 });
-test("team profile sets limits, never a required number of children", () => {
+test("a legacy job cannot restore the SDK's eight-child default", () => {
   const rows = profile({ members: ["deepseek-flash"], limit: 8 });
   assert.equal(
     rows.find((r) => r.id === "agent-team").config.defaultEnabled,
     true,
   );
-  assert.equal(
-    rows.find((r) => r.id === "subagent").config.maxActiveSubagents,
-    8,
-  );
+  const patch = JSON.parse(JSON.stringify(rows));
+  assert.deepEqual(patch.find((r) => r.id === "subagent").config, {
+    maxActiveSubagents: Number.MAX_SAFE_INTEGER,
+    maxDepth: 1,
+  });
   assert.equal(
     rows.find((r) => r.insert).insert[0].config.defaultModel.model,
     "deepseek-flash",

@@ -25,7 +25,6 @@ def new_team(pool):
         "pool": list(models.values()),
         "agents": [],
         "phase": "queued",
-        "limit": 8,
         "messages": [],
         "board": {},
     }
@@ -43,14 +42,12 @@ class Projection:
         self.defaults = [m["model"] for m in self.team["pool"]]
         self.usage = {}
         self.started = {}
+        self.team.pop("limit", None)  # Ignore stale limits on queued jobs.
         self.team.update(phase="developing", agents=[], messages=[], board={})
         self.add("lead")
 
     def add(self, actor):
-        if (
-            not re.fullmatch(r"lead|A[1-9][0-9]{0,2}", actor)
-            or len(self.members) >= 121
-        ):
+        if not re.fullmatch(r"lead|A[1-9][0-9]{0,14}", actor):
             raise RunError("Harness 成员标识无效")
         lead = actor == "lead"
         row = {
@@ -231,7 +228,6 @@ async def run_harness(run, keys, emit, ws=None):
         "names": list(run.skills),
         "model": run.model,
         "members": events.defaults,
-        "limit": run.team["limit"],
         "prompt": "\n".join(prompt),
         "checkpoints": bool(ws),
     }

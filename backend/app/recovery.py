@@ -14,6 +14,7 @@ from .auth import Current
 from .db import DB, Draft, Run, RunEvent, engine, now
 from .forge import digest
 from .gitstore import repository, tree
+from .harness import new_team
 from .rooms import add_branch, branch_of, idle, room_for, writable
 from .runs import ACTIVE, Summary, owned
 from .snapshots import RunError, validate_path
@@ -264,16 +265,7 @@ def resume(rid: int, form: Consent, user: Current, db: DB):
     if run.team:
         if run.team.get("engine") != "dsh":
             raise HTTPException(409, "旧任务保留原分支和草稿，请审查后在新会话继续")
-        team = {
-            k: deepcopy(run.team[k])
-            for k in (
-                "pool",
-                "limit",
-                "engine",
-            )
-            if k in run.team
-        }
-        team.update(agents=[], phase="queued")
+        team = new_team(deepcopy(run.team["pool"]))
     new = Run(
         owner_id=user.id,
         project_id=room.project_id,

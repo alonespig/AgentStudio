@@ -585,7 +585,7 @@ def test_turn_worker_and_shared_harness(client, monkeypatch):
             files = job["files"].copy()
             if job.get("engine") == "dsh":
                 assert job["members"] == ["pro"]
-                assert job["checkpoints"] and job["limit"] == 8
+                assert job["checkpoints"] and "limit" not in job
                 for i in range(1, 4):
                     box.harness_event({"actor": f"A{i}", "event": "start"})
                     box.harness_event(
@@ -630,6 +630,7 @@ def test_turn_worker_and_shared_harness(client, monkeypatch):
         url + "/events?rid=" + str(team["id"])
     ).text
     assert team["session"]["engine"] == "dsh"
+    assert "limit" not in team["team"]
     assert [a["id"] for a in team["team"]["agents"]] == ["lead", "A1", "A2", "A3"]
     assert all(
         a["status"] == "succeeded" and "branch" not in a for a in team["team"]["agents"]

@@ -5,12 +5,13 @@ from types import SimpleNamespace
 import pytest
 
 from app.harness import Projection, new_team
-from app.sandbox import messages_body, model_chunks
+from app.sandbox import check_request_budget, messages_body
 from app.snapshots import RunError
 
 
-def projection():
+def projection(**legacy):
     team = new_team([{"vendor": "deepseek", "model": "flash"}])
+    team.update(legacy)
     run = SimpleNamespace(team=team, prompt="make changes", model="pro")
     return Projection(run, lambda *a: None, SimpleNamespace(observe=lambda *a: None))
 
@@ -24,10 +25,11 @@ def test_harness_delegation_is_optional():
 
 
 def test_native_membership_inbox_tasks_and_billing():
-    p = projection()
-    for i in range(1, 9):
+    p = projection(limit=8)
+    assert "limit" not in p.team
+    for i in range(1, 13):
         p.record({"event": "start", "actor": f"A{i}"})
-    p.record({"event": "label", "actor": "A7", "title": "Tests", "name": "tester"})
+    p.record({"event": "label", "actor": "A12", "title": "Tests", "name": "tester"})
     p.record(
         {
             "event": "task",
@@ -44,30 +46,30 @@ def test_native_membership_inbox_tasks_and_billing():
             "key": "task-9",
             "state": "completed",
             "title": "Test",
-            "owner": "A7",
+            "owner": "A12",
         }
     )
     assert p.team["board"] == {
-        "task-9": {"title": "Test", "status": "completed", "owner": "A7"}
+        "task-9": {"title": "Test", "status": "completed", "owner": "A12"}
     }
     p.record({"event": "peer", "actor": "A2", "target": "tester", "text": "Ready"})
-    assert p.team["messages"][0]["target"] == "A7"
+    assert p.team["messages"][0]["target"] == "A12"
     with pytest.raises(RunError):
         p.complete()
-    for i in range(1, 9):
+    for i in range(1, 13):
         p.record({"event": "finish", "actor": f"A{i}", "success": True})
     for _ in range(2):
         p.record(
             {
                 "event": "usage",
-                "actor": "A7",
+                "actor": "A12",
                 "model": "flash",
                 "usage": {"inputTokens": 11, "outputTokens": 4, "cacheReadTokens": 5},
             }
         )
     p.complete()
-    assert p.usage["A7", "flash"]["totalTokens"] == 40
-    assert p.usage["A7", "flash"]["cachedInputTokens"] == 10
+    assert p.usage["A12", "flash"]["totalTokens"] == 40
+    assert p.usage["A12", "flash"]["cachedInputTokens"] == 10
     assert not any("branch" in a for a in p.members.values())
 
 
@@ -110,12 +112,13 @@ def test_relay_only_allows_selected_models_and_local_tools():
         messages_body(request, ["pro"])
     with pytest.raises(RunError):
         messages_body({**request, "tools": [{"type": "web_search"}]}, ["flash"])
-    with pytest.raises(RunError):
-        asyncio.run(
-            anext(
-                model_chunks("deepseek", "pro", request, "test", 121, members=["flash"])
-            )
-        )
+
+
+@pytest.mark.parametrize("harness,limit", [(True, 120), (False, 40)])
+def test_model_budget_is_independent_of_delegation(harness, limit):
+    check_request_budget(limit, harness)
+    with pytest.raises(RunError, match="模型请求上限"):
+        check_request_budget(limit + 1, harness)
 
 
 def native_tokens(model, sequence, tool=None):
@@ -142,16 +145,22 @@ def native_tokens(model, sequence, tool=None):
             "usage": {"input_tokens": 50, "output_tokens": 0},
         },
     )
-    if tool:
-        name, attrs = tool
-        start = {"type": "tool_use", "id": f"tool{sequence}", "name": name, "input": {}}
-        delta = {"type": "input_json_delta", "partial_json": json.dumps(attrs)}
-    else:
-        start = {"type": "text", "text": ""}
-        delta = {"type": "text_delta", "text": "done"}
-    yield block("content_block_start", index=0, content_block=start)
-    yield block("content_block_delta", index=0, delta=delta)
-    yield block("content_block_stop", index=0)
+    for index, call in enumerate(tool if isinstance(tool, list) else [tool]):
+        if call:
+            name, attrs = call
+            start = {
+                "type": "tool_use",
+                "id": f"tool{sequence}_{index}",
+                "name": name,
+                "input": {},
+            }
+            delta = {"type": "input_json_delta", "partial_json": json.dumps(attrs)}
+        else:
+            start = {"type": "text", "text": ""}
+            delta = {"type": "text_delta", "text": "done"}
+        yield block("content_block_start", index=index, content_block=start)
+        yield block("content_block_delta", index=index, delta=delta)
+        yield block("content_block_stop", index=index)
     yield block(
         "message_delta",
         delta={
@@ -219,7 +228,6 @@ def test_real_harness_shared_checkout(monkeypatch):
         "names": [],
         "model": lead,
         "members": [worker],
-        "limit": 8,
         "prompt": "check collaboration",
     }
     result = asyncio.run(box.run(job, "deepseek", "test-credential"))
@@ -232,3 +240,75 @@ def test_real_harness_shared_checkout(monkeypatch):
         m["event"] == "output" and m["actor"] == "lead" and "shared-output" in m["text"]
         for m in records
     )
+
+
+@pytest.mark.skipif(
+    os.getenv("STUDIO_DOCKER_TEST") != "1", reason="requires Harness sandbox"
+)
+def test_real_harness_queues_a_large_team_without_rejecting_children(monkeypatch):
+    from app import sandbox
+
+    count = 12
+    lead, worker = "deepseek-v4-pro", "deepseek-flash"
+    started, finished = set(), set()
+    ready = asyncio.Event()
+    active = peak = requests = 0
+
+    def observe(event):
+        actor = event["actor"]
+        if actor == "lead":
+            return
+        if event["event"] == "start":
+            started.add(actor)
+            if len(started) == count:
+                ready.set()
+        elif event["event"] == "finish" and event["success"]:
+            finished.add(actor)
+
+    async def http(endpoint, body, key, headers):
+        nonlocal requests, active, peak
+        requests += 1
+        seq = requests
+        tools = None
+        if seq == 1:
+            assert body["model"] == lead
+            tools = [
+                (
+                    "subagent",
+                    {
+                        "name": f"reader{i}",
+                        "description": f"Check {i}",
+                        "prompt": "ack",
+                    },
+                )
+                for i in range(count)
+            ]
+        active += 1
+        peak = max(peak, active)
+        try:
+            if body["model"] == worker:
+                # No child can finish and free its slot before the full team exists.
+                await asyncio.wait_for(ready.wait(), timeout=25)
+                await asyncio.sleep(0.1)
+            for part in native_tokens(body["model"], seq, tools):
+                yield part
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(sandbox, "upstream", http)
+    box = sandbox.Sandbox(812, lambda *_: None)
+    box.harness_event = observe
+    job = {
+        "kind": "run",
+        "engine": "dsh",
+        "files": {},
+        "skills": {},
+        "names": [],
+        "model": lead,
+        "members": [worker],
+        "prompt": "check team capacity",
+    }
+    result = asyncio.run(box.run(job, "deepseek", "test-credential"))
+    assert result["answer"] == "done"
+    assert started == finished == {f"A{i}" for i in range(1, count + 1)}
+    assert peak == 3

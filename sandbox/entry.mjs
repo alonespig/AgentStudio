@@ -405,7 +405,7 @@ const server = createServer(async (req, res) => {
     }
     parts.push(chunk);
   }
-  if (httpResponses.size >= (harnessJob ? harnessJob.limit+1 : 1)) {
+  if (!harnessJob && httpResponses.size) {
     res.writeHead(429).end();
     return;
   }

@@ -65,12 +65,15 @@ def messages_body(request, allowed):
     return body
 
 
-async def model_chunks(vendor, model, request, key, number, *, members=None):
-    limit = 120 if members else 40
+def check_request_budget(number, harness):
+    limit = 120 if harness else 40
     if number > limit:
         raise RunError(
             f"单轮已达 {limit} 次模型请求上限，请缩小任务或从已保存的改动继续"
         )
+
+
+async def model_chunks(vendor, model, request, key, number, *, members=None):
     if members:
         if vendor != "deepseek" or not key:
             raise RunError("需要有效的 DeepSeek 连接")
@@ -333,6 +336,8 @@ class Sandbox:
                 kind = msg["kind"]
                 if kind == "model" and job["kind"] == "run":
                     calls += 1
+                    # Bound the queue before allocating work, independently of team size.
+                    check_request_budget(calls, harness)
                     body = json.loads(base64.b64decode(msg["body"], validate=True))
                     if harness:
                         messages_body(body, [job["model"], *job["members"]])
@@ -347,7 +352,7 @@ class Sandbox:
                     if (
                         type(rid) is not int
                         or rid in outgoing
-                        or len(outgoing) >= (job["limit"] + 1 if harness else 1)
+                        or (not harness and outgoing)
                     ):
                         raise RunError("重复或超额的并行模型请求")
                     if job.get("tools") is False:

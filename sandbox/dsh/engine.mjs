@@ -16,7 +16,12 @@ export function profile(job) {
   const routes = job.members.map((model) => ({ provider, model }));
   return [
     { id: "agent-team", config: { defaultEnabled: true, maxTasks: 128 } },
-    { id: "subagent", config: { maxActiveSubagents: job.limit, maxDepth: 1 } },
+    // DSH defaults to eight when omitted and only accepts finite positive
+    // integers. Leave delegation to the lead; the host queues model requests.
+    {
+      id: "subagent",
+      config: { maxActiveSubagents: Number.MAX_SAFE_INTEGER, maxDepth: 1 },
+    },
     {
       insert: [
         {

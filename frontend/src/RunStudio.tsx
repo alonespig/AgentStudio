@@ -314,8 +314,9 @@ function Output({
             <strong>{phases[team.phase]}</strong>
             <small>
               {team.host} {team.runtime} ·{" "}
-              {team.engine === "dsh" ? "子 Agent 驻留上限" : "并行上限"}{" "}
-              {team.limit}
+              {team.engine === "dsh"
+                ? `子 Agent ${team.agents.filter((a) => a.id !== "lead").length} 个`
+                : `并行上限 ${team.limit}`}
             </small>
             <button
               onClick={() => {

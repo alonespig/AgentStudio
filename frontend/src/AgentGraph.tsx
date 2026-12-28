@@ -63,7 +63,7 @@ export type Review = {
 export type Team = {
   engine?: string;
   board?: Record<string, { title: string; status: string; owner?: string }>;
-  limit: number;
+  limit?: number;
   phase: string;
   agents: Agent[];
   host?: string;

@@ -244,8 +244,8 @@ export function Composer({
             <div className="harnessConfig">
               <strong>DeepSeek Harness</strong>
               <p>
-                主 Agent
-                根据任务决定是否分工。所有成员在当前工作区直接修改文件。
+                主 Agent 根据任务决定是否分工、创建多少个子
+                Agent。所有成员共享当前工作区。
               </p>
               <div className="tools wrap">
                 <span>子模型</span>
@@ -282,7 +282,7 @@ export function Composer({
               </div>
               <small>
                 默认委派给 {pool[0]?.slice(9)}
-                ，可按需选择已勾选的模型。最多同时驻留 8 个子 Agent。
+                ，主 Agent 也可以从勾选的模型中按需选择。
               </small>
             </div>
           ) : (
