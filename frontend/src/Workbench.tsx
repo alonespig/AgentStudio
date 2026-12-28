@@ -22,6 +22,7 @@ import { api, type Project } from "./api";
 import { Composer, type Seed } from "./Composer";
 import { Knowledge } from "./Knowledge";
 import { DeliveryBar } from "./DeliveryBar";
+import { RunClock } from "./RunClock";
 import { Desktop } from "./Desktop";
 import { Files } from "./Files";
 import { Branches, Patch } from "./Branches";
@@ -48,6 +49,7 @@ const tabs = [
 ] as const;
 const kinds: Record<string, string> = {
   frame: "画面",
+  checkpoint: "保存草稿",
   steer: "补充指令",
   peer: "成员沟通",
   status: "进度",
@@ -70,7 +72,11 @@ function Logs({ rows, actor = "" }: { rows: Log[]; actor?: string }) {
   return (
     <div className="journal">
       {rows
-        .filter((r) => r.kind !== "frame" && (!actor || actor === r.actor))
+        .filter(
+          (r) =>
+            !["frame", "budget"].includes(r.kind) &&
+            (!actor || actor === r.actor),
+        )
         .map((r) => (
           <div key={r.id} data-kind={r.kind}>
             <small>
@@ -621,6 +627,7 @@ export default function Workbench({
               <RefreshCw size={13} />
             </button>
           </div>
+          {live && <RunClock turn={live} logs={logs} />}
           {!live && room.handoff && (
             <DeliveryBar
               key={[

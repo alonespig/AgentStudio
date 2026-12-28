@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .ci import monitor
 from .db import Run, RunEvent, User, engine, now
 from .integrations import get_connection, vault
+from .limits import ExecutionLimit, phase, task_seconds
 from .publisher import claim_delivery, process_delivery
 from .sandbox import execute
 from .snapshots import RunError
@@ -164,15 +165,24 @@ def persist(
 async def process(run):
     buffer = []
     count = size = 0
+    truncated = False
 
     patches = {}
     run.checks = {}
 
     def emit(kind, message, actor=None):
-        nonlocal count, size
+        nonlocal count, size, truncated
+        if size + len(message) > 524288 or count >= 4000:
+            if not truncated:
+                buffer.append(event(run, "status", "详细日志已截断，任务继续执行"))
+                truncated = True
+            if (
+                kind not in {"budget", "checkpoint", "warning", "review"}
+                or size + len(message) > 600000
+                or count >= 4300
+            ):
+                return
         size += len(message)
-        if size > 524288 or count >= 4000:
-            raise RunError("运行日志超出上限")
         if (
             kind in ("text", "output")
             and buffer
@@ -211,7 +221,7 @@ async def process(run):
                 [run.owner_id, run.project_id, (run.repository or {}).get("full_name")],
             )
         )
-        async with asyncio.timeout(600):
+        async with phase("任务总执行时间", task_seconds(run)):
             while not task.done():
                 await asyncio.wait({task}, timeout=0.3)
                 if not persist(
@@ -221,10 +231,17 @@ async def process(run):
                     break
             if not error:
                 result = task.result()
+    except ExecutionLimit as exc:
+        error = str(exc)
+        if workspace:
+            workspace.options["stop_reason"] = {
+                "phase": exc.phase,
+                "seconds": exc.seconds,
+            }
     except RunError as exc:
         error = str(exc)
     except TimeoutError:
-        error = "超过 10 分钟执行时限"
+        error = "执行中的内部操作超时，请查看最后一条工具记录"
     except FileNotFoundError:
         error = "找不到 SSH、Docker 或所需文件"
     except Exception as exc:  # noqa: BLE001 - sanitize failures at the job boundary

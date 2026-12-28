@@ -14,6 +14,7 @@ from .db import Run, engine, now
 from .environments import Environment
 from .gitstore import repository, tree
 from .library import worker_bundle
+from .limits import ExecutionLimit, RoleBudget, phase
 from .rooms import add_branch, advance, branch_of, context, room_for
 from .sandbox import Sandbox, finalize
 from .snapshots import RunError
@@ -205,7 +206,10 @@ class Workspace:
             exits = []
             usage = {}
 
-            def track(kind, message, exits=exits, usage=usage):
+            budget = RoleBudget(row["id"], profile, log)
+
+            def track(kind, message, exits=exits, usage=usage, budget=budget):
+                budget.observe(kind, message)
                 if kind == "exit":
                     exits.append(message)
                 if kind == "usage":
@@ -248,7 +252,7 @@ class Workspace:
                 if name in (row["id"], "all")
             )
             try:
-                async with asyncio.timeout(profile.get("timeout", 480)):
+                async with budget.running():
                     result = await host.run(
                         job, model["vendor"], self.keys[model["vendor"]]
                     )
@@ -257,10 +261,14 @@ class Workspace:
                 row["executed_model"] = model["model"]
                 row["engine"] = job["engine"]
                 return result
+            except ExecutionLimit:
+                raise
             except (RunError, TimeoutError) as exc:
                 if i + 1 == len(models):
                     if isinstance(exc, TimeoutError):
-                        raise RunError("角色执行超时") from exc
+                        raise RunError(
+                            "角色内部调用超时，请检查模型或工具记录"
+                        ) from exc
                     raise
                 log("warning", str(exc) or "执行超时")
             finally:
@@ -318,7 +326,7 @@ class Workspace:
                 raise RunError("请选择项目根目录或包含入口的子目录")
             self.emit("status", "在断网沙箱构建页面并检查桌面与移动布局")
             box = Sandbox(run.id, self.emit, self.env)
-            async with asyncio.timeout(190):
+            async with phase("页面构建与预览", 190):
                 result = await box.run(
                     {"kind": "preview", "files": self.files, "folder": folder}
                 )

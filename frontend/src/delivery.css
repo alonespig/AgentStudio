@@ -126,3 +126,20 @@
     max-height: 42vh;
   }
 }
+.runClock {
+  display: grid;
+  gap: 5px;
+  padding: 6px 12px;
+  max-width: 780px;
+  width: calc(100% - 32px);
+  margin: 0 auto;
+  background: var(--rail);
+  border-left: 2px solid var(--indigo-8);
+}
+.runClock progress {
+  height: 5px;
+  accent-color: var(--indigo-9);
+}
+.runClock small {
+  color: var(--muted);
+}

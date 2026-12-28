@@ -40,7 +40,7 @@ BODY_FIELDS = {
 
 async def model_chunks(vendor, model, request, key, number):
     if number > 40:
-        raise RunError("单次运行最多发起 40 次请求")
+        raise RunError("单轮已达 40 次模型请求上限，请缩小任务或从已保存的改动继续")
     if vendor == "fixture":
         for part in response_events(number, request, model):
             yield part
@@ -76,8 +76,14 @@ async def model_chunks(vendor, model, request, key, number):
                 )
             async for chunk in response.aiter_bytes():
                 yield chunk
+    except httpx.TimeoutException as exc:
+        from .limits import ExecutionLimit
+
+        raise ExecutionLimit(
+            "模型连接" if isinstance(exc, httpx.ConnectTimeout) else "等待模型数据", 90
+        ) from exc
     except httpx.HTTPError as exc:
-        raise RunError("模型连接异常或超时") from exc
+        raise RunError("模型连接中断，请检查服务商状态") from exc
 
 
 def host_cli():
@@ -311,6 +317,10 @@ class Sandbox:
                     "summary",
                 ):
                     self.emit(kind, str(msg["message"])[:8192])
+            if process.returncode == 124:
+                from .limits import ExecutionLimit
+
+                raise ExecutionLimit("沙箱进程", 640)
             if settings.studio_ssh:
                 raise RunError("远程沙箱未返回结果，请检查虚拟机、SSH 和隔离运行时")
             raise RunError("沙箱提前退出，请检查 Docker、镜像与资源限制")

@@ -1,6 +1,5 @@
 """Select fixed offline checks. Repository scripts only execute inside fresh sandboxes."""
 
-import asyncio
 import base64
 import json
 import re
@@ -99,7 +98,9 @@ async def check_project(box, before, after, report, emit):
         report["steps"].append(row)
         emit("test", "运行 " + label)
         try:
-            async with asyncio.timeout(190 if spec["tool"] == "build" else 130):
+            from .limits import phase
+
+            async with phase("检查 " + label, 190 if spec["tool"] == "build" else 130):
                 result = await box.run(
                     {
                         "kind": "project-check",

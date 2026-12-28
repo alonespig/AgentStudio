@@ -119,7 +119,9 @@ class Desktop:
 
         box = Sandbox(ws.run.id, receive, ws.env)
         box.steering = self.queue
-        async with asyncio.timeout(520):
+        from .limits import phase
+
+        async with phase("在线开发环境", 520):
             await box.run(
                 {"kind": "ide", "files": ws.files, "folder": ws.options["folder"]}
             )
