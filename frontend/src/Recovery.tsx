@@ -75,6 +75,11 @@ export function Recovery({
   }
   return (
     <section className="recovery">
+      {session.stop_reason && (
+        <p>
+          {session.stop_reason.phase}达到 {session.stop_reason.seconds} 秒时限
+        </p>
+      )}
       <div className="tools wrap">
         <strong className="flex">
           {drafts.length

@@ -160,3 +160,147 @@
   width: auto;
   min-width: 30px;
 }
+.resumePinned {
+  width: calc(100% - 36px);
+  max-width: 780px;
+  margin: 0 auto;
+  flex-shrink: 0;
+  max-height: 50%;
+  overflow: auto;
+}
+.resumePinned .recovery {
+  margin: 0;
+  border: 1px solid var(--gray-6);
+  border-left: 3px solid var(--amber-9);
+  border-radius: 5px;
+}
+.resumePinned .patch {
+  max-height: 25vh;
+}
+.autoTeam {
+  margin-top: 6px;
+  color: var(--hint);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.discussion > .location {
+  width: calc(100% - 36px);
+  max-width: 780px;
+  margin: 0 auto;
+}
+.discussion > .composer {
+  padding-inline: 0;
+  max-width: 780px;
+  width: calc(100% - 36px);
+}
+.discussion > .composer .inputBox {
+  padding: 12px 14px;
+}
+.discussion > .composer .options {
+  left: 0;
+  right: 0;
+  overflow: auto;
+}
+.discussion > .timeline .message {
+  font-size: 14px;
+}
+.discussion .deliveryHead .primary {
+  padding: 9px 14px;
+}
+.deliveryBody .branchPick:last-of-type {
+  border: 0;
+}
+.bench .deliveryHead .route {
+  gap: 7px;
+}
+.route span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.route span:first-child {
+  color: var(--hint);
+}
+.bench .deliveryBody > .primary:last-child {
+  margin-bottom: 4px;
+}
+.discussion .deliveryTitle strong {
+  font-size: 15px;
+}
+.discussion:has(.intro) > .timeline {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.discussion:has(.intro) {
+  justify-content: center;
+}
+.discussion:has(.intro) .intro {
+  padding-top: 15px;
+  max-width: 780px;
+}
+.discussion:has(.intro) > .location {
+  margin-bottom: auto;
+}
+.discussion:has(.intro) > .composer {
+  margin: 0 auto auto;
+}
+.discussion:has(.intro) > .timeline {
+  padding: 0 18px 14px;
+}
+.discussion:has(.intro) .intro h1 {
+  font-size: clamp(22px, 2.2vw, 30px);
+  margin-bottom: 16px;
+}
+.discussion:has(.intro) .options {
+  bottom: unset;
+  top: 0;
+  max-height: 43vh;
+}
+@media (max-width: 680px) {
+  .discussion > .composer,
+  .discussion > .location,
+  .resumePinned {
+    width: calc(100% - 24px);
+  }
+  .discussion > .composer .inputBox {
+    padding: 8px;
+  }
+  .discussion .composer .inputBox select {
+    max-width: 38%;
+  }
+  .discussion:has(.intro) > .timeline {
+    padding-inline: 12px;
+  }
+  .discussion:has(.intro) .intro button {
+    margin-bottom: 6px;
+  }
+  .discussion:has(.intro) .intro {
+    padding-top: 0;
+  }
+  .handoff .deliveryHead .route {
+    gap: 3px;
+  }
+  .bench .deliveryHead .primary {
+    font-size: 13px;
+  }
+  .discussion .footTools {
+    max-height: 11vh;
+    overflow: auto;
+  }
+}
+.discussion:has(.intro) > .composer:has(.options) {
+  margin: 0 auto 0;
+}
+.discussion:has(.intro) > .composer:has(.options) .options {
+  position: relative;
+  bottom: auto;
+  top: auto;
+  margin-bottom: 5px;
+}
+@media (max-height: 700px) {
+  .discussion:has(.composer .options) .intro {
+    display: none;
+  }
+  .discussion .composer .options {
+    max-height: 36vh;
+  }
+}

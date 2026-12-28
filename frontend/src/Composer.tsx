@@ -26,7 +26,31 @@ import {
 
 const toggle = (arr: string[], key: string) =>
   arr.includes(key) ? arr.filter((v) => v !== key) : [...arr, key];
-const modes = { solo: "开发", ask: "提问", plan: "先规划", team: "团队执行" };
+const modes = {
+  auto: "自动",
+  solo: "单人开发",
+  ask: "提问",
+  plan: "先规划",
+  team: "团队执行",
+};
+// Keep small edits on the current branch. Explicit mode selection always wins.
+function autoTeam(prompt: string) {
+  const text = prompt.trim();
+  if (
+    /只读|不要拆|无需拆|别拆|单个?\s*agent|不要.*(?:团队|多\s*agent)|只改一个文件/i.test(
+      text,
+    )
+  )
+    return false;
+  return (
+    /多\s*agent|并行开发|拆分(?:为|成|任务)|分成.{0,6}子任务|分工协作|前后端/i.test(
+      text,
+    ) ||
+    (/前端|页面|组件|UI\b/i.test(text) && /后端|数据库|服务端/i.test(text)) ||
+    (/新增|实现|重构|开发/.test(text) &&
+      /补充?[^。]{0,6}测试|单元测试|集成测试/.test(text))
+  );
+}
 function blank(): Task {
   return {
     title: "",
@@ -243,7 +267,7 @@ export function Composer({
     : smart && flash
       ? [flash, head]
       : [flash || head];
-  const [mode, change] = useState("solo"),
+  const [mode, change] = useState("auto"),
     [prompt, type] = useState(""),
     [shared, allow] = useState(false),
     [busy, wait] = useState(false);
@@ -259,7 +283,13 @@ export function Composer({
   const [remember, recall] = useState(true);
   const [engine, useEngine] = useState("codex"),
     [memberEngine, member] = useState("codex");
-  const multi = mode === "plan" || mode === "team";
+  const execution =
+    mode !== "auto"
+      ? mode
+      : branch.state === "main" && autoTeam(prompt)
+        ? "team"
+        : "solo";
+  const multi = execution === "plan" || execution === "team";
   useEffect(() => {
     const key = "compare-" + room.id;
     const text = sessionStorage.getItem(key);
@@ -330,7 +360,7 @@ export function Composer({
       const t = await api<Turn>("/rooms/" + room.id + "/turns", {
         head: branch.head,
         branch: branch.name,
-        mode: check ? "check" : mode,
+        mode: check ? "check" : execution,
         leader: mention || head,
         members: multi && !check ? pool : [],
         tasks:
@@ -355,7 +385,7 @@ export function Composer({
         choose(undefined);
         set([]);
         configure(false);
-        change("solo");
+        change("auto");
       }
       reload(t);
       if (check || multi) setPanel("");
@@ -556,7 +586,11 @@ export function Composer({
                   skills={skills.items}
                 />
               ) : (
-                <p>生成计划后可编辑分工，再确认执行。</p>
+                <p>
+                  {mode === "auto"
+                    ? "提交后将自动分工，选择「团队执行」可手动分配。"
+                    : "生成计划后可编辑分工，再确认执行。"}
+                </p>
               )}
             </>
           )}
@@ -601,7 +635,11 @@ export function Composer({
           >
             {Object.entries(modes).map(([v, n]) => (
               <option key={v} value={v}>
-                {n}
+                {v === "auto" && mode === "auto" && prompt.trim()
+                  ? multi
+                    ? "自动 · 团队"
+                    : "自动 · 单人"
+                  : n}
               </option>
             ))}
           </select>
@@ -693,6 +731,12 @@ export function Composer({
           )}
         </div>
       </div>
+      {!live && mode === "auto" && multi && (
+        <div className="autoTeam">
+          将由主 Agent 拆分任务 · {pool.join("、")}{" "}
+          <button onClick={() => change("solo")}>改用单人</button>
+        </div>
+      )}
       <div className="tools wrap footTools">
         <label>
           <input

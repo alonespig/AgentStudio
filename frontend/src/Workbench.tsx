@@ -96,7 +96,9 @@ function Message({
   inspect,
   reload,
   main,
+  showRecovery,
 }: {
+  showRecovery: boolean;
   reload: (branch?: string) => void;
   main: string;
   t: Turn;
@@ -134,7 +136,9 @@ function Message({
         <small
           className={busy ? "working" : t.status === "failed" ? "failed" : ""}
         >
-          {status[t.status]}
+          {t.status === "cancelled" && t.session?.recovery
+            ? "已暂停"
+            : status[t.status]}
         </small>
         <small>
           {new Date(t.created_at).toLocaleTimeString("zh-CN", {
@@ -184,7 +188,9 @@ function Message({
           {logs.filter((v) => v.kind === "warning").at(-1)?.message}
         </p>
       )}
-      {t.session?.recovery && <Recovery turn={t} reload={reload} main={main} />}
+      {showRecovery && t.session?.recovery && (
+        <Recovery turn={t} reload={reload} main={main} />
+      )}
       {t.session?.plan?.map((v, i) => (
         <div key={i} className="planRow">
           <strong>
@@ -569,6 +575,15 @@ export default function Workbench({
   };
   const locked = !!live || room.archived || b.state === "merged";
   const turns = [...older, ...room.runs];
+  const interrupted =
+    !live &&
+    !room.archived &&
+    current?.session?.recovery &&
+    !current.session.continued &&
+    (current.session.recovery.drafts.length > 0 ||
+      current.session.recovery.completed.length > 0)
+      ? current
+      : undefined;
   const target =
     turns.find((t) => t.id === (external?.id ?? inspect)) ||
     external ||
@@ -627,7 +642,8 @@ export default function Workbench({
             >
               {room.branches.map((v) => (
                 <option key={v.name} value={v.name}>
-                  {v.name} · {v.title}
+                  {v.title} ·{" "}
+                  {v.state === "main" ? "工作区" : v.name.split("/").pop()}
                 </option>
               ))}
             </select>
@@ -637,7 +653,21 @@ export default function Workbench({
             </button>
           </div>
           {live && <RunClock turn={live} logs={logs} />}
-          {!live && room.handoff && (
+          {interrupted && (
+            <div className="resumePinned">
+              <Recovery
+                key={interrupted.id}
+                turn={interrupted}
+                main={room.branches[0].name}
+                reload={(next) => {
+                  follow.current = true;
+                  tab("");
+                  void load(next);
+                }}
+              />
+            </div>
+          )}
+          {!live && !interrupted && room.handoff && (
             <DeliveryBar
               key={[
                 room.id,
@@ -726,6 +756,9 @@ export default function Workbench({
                 key={t.id}
                 t={t}
                 seed={seedText}
+                showRecovery={
+                  interrupted?.id !== t.id && !live && !room.archived
+                }
                 main={room.branches[0].name}
                 reload={(branch) => {
                   follow.current = true;

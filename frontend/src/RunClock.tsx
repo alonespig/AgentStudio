@@ -55,14 +55,15 @@ export function RunClock({ turn, logs }: { turn: Turn; logs: Log[] }) {
           </div>
         );
       })}
-      {latest && (
+      {latest && latest.id !== saved?.id && (
         <small className="ellipsis">
           {ago(latest)} 秒前 · {latest.message.slice(0, 100)}
         </small>
       )}
       {saved && (
         <small>
-          <Save size={12} /> {saved.actor} {saved.message}
+          <Save size={12} /> {saved.actor === "solo" ? "" : saved.actor}{" "}
+          {saved.message} · {ago(saved)} 秒前
         </small>
       )}
       {turn.status === "cancelling" && <small>正在停止执行…</small>}

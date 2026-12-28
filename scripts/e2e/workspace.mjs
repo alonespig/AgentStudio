@@ -60,13 +60,17 @@ try {
     await click("新对话");
     await page.getByText("从哪里开始？").waitFor();
     await shot("home");
+    await page.locator(".inputBox textarea").fill("开发前后端并新增单元测试");
+    await page.locator(".autoTeam").waitFor();
+    await page.locator(".inputBox textarea").fill("修复小问题");
+    assert.equal(await page.locator(".autoTeam").count(), 0);
     await page
       .locator(".inputBox textarea")
       .fill("创建一个简单的 Python 入口文件");
     await page.locator(".footTools input").check();
     await page.getByTitle("发送", { exact: true }).click();
     await page.getByText("已完成", { exact: true }).waitFor();
-    await page.getByTitle("文件", {exact:true}).click();
+    await page.getByTitle("文件", { exact: true }).click();
     await page.locator(".tree button").first().click();
     await page.locator(".monaco-editor").first().waitFor();
     await page.waitForTimeout(600);
@@ -117,8 +121,8 @@ try {
       .getByRole("button", { name: "分工", exact: true })
       .click();
     await page.getByText("主审通过 · 2 个分支").waitFor();
-    await page.getByTitle("收起",{exact:true}).click();
-    await page.getByRole("button",{name:"审查并合并 2 个分支"}).waitFor();
+    await page.getByTitle("收起", { exact: true }).click();
+    await page.getByRole("button", { name: "审查并合并 2 个分支" }).waitFor();
     await shot("delivery");
     await click("审查并合并 2 个分支");
     assert(
@@ -167,6 +171,73 @@ try {
     await page.getByTitle("收起", { exact: true }).click();
     await shot("mobile");
 
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      390,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(url + "#/rooms/1");
+    await page.reload();
+    await page.locator(".inputBox textarea").fill("recovery-test");
+    await page.locator(".footTools input").check();
+    await page.getByTitle("发送", { exact: true }).click();
+    await page
+      .locator(".runClock")
+      .getByText(/草稿已保存/)
+      .waitFor();
+    await page.getByTitle("暂停并保留最近草稿").click();
+    await page.locator(".resumePinned").waitFor();
+    await page.reload();
+    await click("从草稿继续");
+    await page
+      .locator(".resumePinned .patch")
+      .getByText(/saved = 42/)
+      .waitFor();
+    await shot("recover");
+    await click("确认从草稿继续");
+    await page.locator(".markdown").getByText("Recovered draft", { exact: true }).waitFor();
+    await page.locator(".message").last().getByText("已完成",{exact:true}).waitFor();
+    const apiCall = async (suffix, body) => {
+      const r = await page.request.fetch(url + "api/rooms/1" + suffix, {
+        method: body ? "POST" : "GET",
+        headers: { "X-Studio-Request": "1" },
+        data: body,
+      });
+      assert.ok(r.ok(), await r.text());
+      return r.json();
+    };
+    const main = (await apiCall("")).branches[0];
+    for (const id of ["one", "two"]) {
+      const row = await apiCall("/changes", {
+        branch: main.name,
+        head: main.head,
+        action: "branch",
+        value: id,
+      });
+      await apiCall("/changes", {
+        branch: row.name,
+        head: row.head,
+        action: "write",
+        path: "conflict.txt",
+        value: id,
+      });
+    }
+    await page.reload();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await click("审查并合并 2 个分支");
+    await page.getByText(/解决冲突 ·/).waitFor();
+    await click("使用子分支版");
+    await click("预览合并结果");
+    await page.locator(".deliveryBody .patch").getByText(/\+two/).waitFor();
+    await shot("conflict");
+    await page.getByLabel("我已核对上述合并结果").check();
+    await click("确认合入工作区并检查");
+    await page.getByText("工作区已检查", { exact: true }).waitFor();
+    const done = await apiCall("");
+    assert.equal(
+      done.branches.slice(-2).every((b) => b.state === "merged"),
+      true,
+    );
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
       390,

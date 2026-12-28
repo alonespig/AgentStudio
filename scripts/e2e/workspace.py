@@ -86,7 +86,15 @@ async def scenario(schema):
                 }
             ),
         )
-        if "现在只读协助" in job["prompt"]:
+        if "recovery-test" in job["prompt"]:
+            if "draft.py" not in files:
+                self.checkpoint({"draft.py": b64(b"saved = 42\n")})
+                await asyncio.sleep(30)
+                raise AssertionError("Expected a pause")
+            assert files["draft.py"] == b64(b"saved = 42\n")
+            files["draft.py"] = b64(b"saved = 42\nverified = True\n")
+            answer = "Recovered draft"
+        elif "现在只读协助" in job["prompt"]:
             answer = "contract-42"
         elif "最终代码审查" in job["prompt"]:
             if not {"main.py", "test_main.py"} <= files.keys():
