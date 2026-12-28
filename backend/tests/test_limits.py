@@ -4,6 +4,18 @@ from types import SimpleNamespace
 import pytest
 
 from app.limits import ExecutionLimit, RoleBudget, phase, task_seconds
+from app.team import concurrency
+
+
+def test_concurrency_respects_shared_host_headroom(tmp_path):
+    info = tmp_path / "meminfo"
+    assert concurrency(2, 2304, info) == 1
+    info.write_text("MemAvailable: 2097152 kB")
+    assert concurrency(2, 2304, info) == 1
+    info.write_text("MemAvailable: 2516582 kB")
+    assert concurrency(2, 2304, info) == 2
+    assert concurrency(1, 2304, info) == 1
+    assert concurrency(2, 0, info) == 2
 
 
 def test_timeout_identity_and_nested_errors():

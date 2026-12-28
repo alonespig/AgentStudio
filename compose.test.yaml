@@ -22,7 +22,7 @@ services:
     environment:
       COOKIE_SECURE: "true"
       PROVIDER_KEY: ${PROVIDER_KEY:?Missing encryption key}
-      STUDIO_TEAM_LIMIT: "1"
+      STUDIO_TEAM_LIMIT: "2"
   web:
     <<: *service
     image: agentstudio-test-web:${STUDIO_RELEASE:?Set the release ID}

@@ -6,7 +6,7 @@ Type=simple
 WorkingDirectory=/opt/agentstudio/current/backend
 EnvironmentFile=%h/config/worker.env
 Environment=PATH=/opt/agentstudio/bin:/usr/bin:/bin
-Environment=STUDIO_RUNTIME=rootless STUDIO_TEAM_LIMIT=1 STUDIO_SSH=
+Environment=STUDIO_RUNTIME=rootless STUDIO_TEAM_LIMIT=2 STUDIO_PARALLEL_MIN_MIB=2304 STUDIO_SSH=
 Environment=STUDIO_ROOTLESS_DIR=%h/sandbox SKILLS_DIR=/opt/agentstudio/skills
 ExecStart=/opt/agentstudio/python/bin/python -B -m app.worker
 Restart=on-failure

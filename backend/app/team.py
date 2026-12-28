@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -198,9 +199,25 @@ async def route_repair(repair, leader, root, invoke, pool):
     return tasks
 
 
+def concurrency(requested, minimum_mib, meminfo=Path("/proc/meminfo")):
+    """Shared hosts can reserve headroom for their database and other services."""
+    if requested <= 1 or not minimum_mib:
+        return requested
+    try:
+        for line in meminfo.read_text(encoding="ascii").splitlines():
+            if line.startswith("MemAvailable:"):
+                return requested if int(line.split()[1]) >= minimum_mib * 1024 else 1
+    except (OSError, ValueError, IndexError):
+        pass
+    return 1
+
+
 async def collaborate(run, keys, emit, patches):
     team = run.team
-    team["limit"] = min(team["limit"], settings.studio_team_limit)
+    requested = min(team["limit"], settings.studio_team_limit)
+    team["limit"] = concurrency(requested, settings.studio_parallel_min_mib)
+    if team["limit"] < requested:
+        emit("status", "宿主机可用内存较低，本轮顺序执行以保护其他服务")
     repair = getattr(run, "repair", None)
     run.checks = {}
     team.update(reviews=[], max_rework=MAX_REWORK)
