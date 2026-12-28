@@ -53,6 +53,17 @@ def test_handoff_ignores_later_conversations_and_rejects_changed_version():
         main["head"] = "current"
         db.get(Run, 19).checks = {"state": "failed"}
         assert handoff(db, room)["action"] == "failed"
+        latest = db.get(Run, 54)
+        latest.session = {**latest.session, "mode": "check"}
+        assert handoff(db, room)["run"] == 54
+        previous = db.get(Run, 19)
+        previous.checks = {"state": "passed"}
+        previous.delivery = {
+            "state": "published",
+            "result": {"url": "https://github.com/example/repo/pull/1"},
+        }
+        assert handoff(db, room)["run"] == 19
+        assert handoff(db, room)["action"] == "published"
 
 
 def test_conflict_resolution_bound_to_reviewed_heads():

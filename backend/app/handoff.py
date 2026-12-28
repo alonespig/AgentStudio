@@ -1,10 +1,30 @@
 """Resolve the next action from the workspace, independent of chat pagination."""
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import case, select
 
 from .db import Project, Run
 from .integration import eligible, sources
+
+
+def current_check(db, room):
+    main = room.branches[0]
+    # A repeated check must never hide an already published or in-flight PR.
+    publishing = (
+        Run.delivery["state"].as_string().in_(("pending", "publishing", "published"))
+    )
+    return db.scalar(
+        select(Run)
+        .where(
+            Run.owner_id == room.owner_id,
+            Run.room_id == room.id,
+            Run.session["mode"].as_string() == "check",
+            Run.session["branch"].as_string() == main["name"],
+            Run.session["head"].as_string() == main["head"],
+        )
+        .order_by(case((publishing, 1), else_=0).desc(), Run.id.desc())
+        .limit(1)
+    )
 
 
 def handoff(db, room):
@@ -45,15 +65,7 @@ def handoff(db, room):
         result.update(action="branches", branches=[b["name"] for b in pending])
     if main["head"] == main["base"]:
         return result
-    check = db.scalar(
-        candidates.where(
-            Run.session["mode"].as_string() == "check",
-            Run.session["branch"].as_string() == main["name"],
-            Run.session["head"].as_string() == main["head"],
-        )
-        .order_by(Run.id.desc())
-        .limit(1)
-    )
+    check = current_check(db, room)
     if (
         room.repository
         and db.scalar(

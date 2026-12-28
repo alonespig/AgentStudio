@@ -59,6 +59,13 @@ def same_project(db, run):
         room = room_for(db, run.owner_id, run.room_id, True)
         if room.archived or run.session.get("publish_head") != room.branches[0]["head"]:
             raise HTTPException(409, "请先合并分支并对当前集成版本重新运行检查")
+        from .handoff import current_check
+
+        latest = current_check(db, room)
+        if not latest or latest.id != run.id:
+            raise HTTPException(
+                409, "该版本已有更新的检查或已提交 PR，请从工作区顶部查看"
+            )
     original = (run.repair or {}).get("original", run.repository)
     project = db.scalar(
         select(Project).where(
