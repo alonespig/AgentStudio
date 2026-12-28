@@ -38,9 +38,54 @@ BODY_FIELDS = {
 }
 
 
-async def model_chunks(vendor, model, request, key, number):
-    if number > 40:
-        raise RunError("单轮已达 40 次模型请求上限，请缩小任务或从已保存的改动继续")
+def messages_body(request, allowed):
+    """The guest may choose a verified model, never a URL, credential or hosted tool."""
+    if not isinstance(request, dict) or request.get("model") not in allowed:
+        raise RunError("Harness 请求的模型未获授权")
+    fields = (
+        "model",
+        "messages",
+        "system",
+        "max_tokens",
+        "thinking",
+        "output_config",
+        "temperature",
+        "stop_sequences",
+        "tools",
+    )
+    body = {k: request[k] for k in fields if k in request}
+    if not isinstance(body.get("messages"), list) or not isinstance(
+        body.get("tools", []), list
+    ):
+        raise RunError("Harness 消息格式无效")
+    for tool in body.get("tools", []):
+        if not isinstance(tool, dict) or "type" in tool or "input_schema" not in tool:
+            raise RunError("Harness 仅允许本地工具")
+    body.update(stream=True, max_tokens=16384)
+    return body
+
+
+async def model_chunks(vendor, model, request, key, number, *, members=None):
+    limit = 120 if members else 40
+    if number > limit:
+        raise RunError(
+            f"单轮已达 {limit} 次模型请求上限，请缩小任务或从已保存的改动继续"
+        )
+    if members:
+        if vendor != "deepseek" or not key:
+            raise RunError("需要有效的 DeepSeek 连接")
+        body = messages_body(request, [model, *members])
+        async for part in upstream(
+            "https://api.deepseek.com/anthropic/v1/messages",
+            body,
+            key,
+            {
+                "anthropic-version": "2023-06-01",
+                "anthropic-beta": "mid-conversation-tool-changes-2026-07-01",
+            },
+        ):
+            yield part
+        return
     if vendor == "fixture":
         for part in response_events(number, request, model):
             yield part
@@ -55,6 +100,11 @@ async def model_chunks(vendor, model, request, key, number):
         for t in body.get("tools", [])
         if t.get("type") in ("function", "custom", "namespace")
     ]
+    async for part in upstream(ENDPOINTS[vendor], body, key, {}):
+        yield part
+
+
+async def upstream(endpoint, body, key, headers):
     try:
         async with (
             httpx.AsyncClient(
@@ -62,11 +112,12 @@ async def model_chunks(vendor, model, request, key, number):
             ) as client,
             client.stream(
                 "POST",
-                ENDPOINTS[vendor],
+                endpoint,
                 json=body,
                 headers={
                     "Authorization": "Bearer " + key,
                     "Accept": "text/event-stream",
+                    **headers,
                 },
             ) as response,
         ):
@@ -142,6 +193,7 @@ async def stop_container(name):
 
 class Sandbox:
     def __init__(self, run_id, emit, environment=None):
+        self.harness_event = None
         self.steering = None
         self.checkpoint = None
         self.environment = environment
@@ -229,10 +281,17 @@ class Sandbox:
             process.stdin.write(json.dumps(data, ensure_ascii=False).encode() + b"\n")
             await process.stdin.drain()
 
+        harness = job.get("engine") == "dsh"
+        slots = asyncio.Semaphore(3)
+
         async def relay(request_id, body, number):
-            async for chunk in model_chunks(vendor, job["model"], body, key, number):
-                await write({"kind": "chunk", "id": request_id, "data": b64(chunk)})
-            await write({"kind": "chunk", "id": request_id, "done": True})
+            options = {"members": job["members"]} if harness else {}
+            async with slots:
+                async for chunk in model_chunks(
+                    vendor, job["model"], body, key, number, **options
+                ):
+                    await write({"kind": "chunk", "id": request_id, "data": b64(chunk)})
+                await write({"kind": "chunk", "id": request_id, "done": True})
 
         # Drain tool and token notifications even while an upstream SSE response is open.
         async def steer():
@@ -244,7 +303,7 @@ class Sandbox:
                     await write({"kind": "steer", **turn, "text": item})
 
         listener = None
-        outgoing = None
+        outgoing = {}
         reading = None
         turn = None
         calls = 0
@@ -253,13 +312,17 @@ class Sandbox:
             await write(job)
             while True:
                 reading = asyncio.create_task(process.stdout.readline())
-                if outgoing:
+                while outgoing:
                     await asyncio.wait(
-                        {reading, outgoing}, return_when=asyncio.FIRST_COMPLETED
+                        {reading, *outgoing.values()},
+                        return_when=asyncio.FIRST_COMPLETED,
                     )
-                    if outgoing.done():
-                        outgoing.result()
-                        outgoing = None
+                    for rid, task in list(outgoing.items()):
+                        if task.done():
+                            del outgoing[rid]
+                            task.result()
+                    if reading.done():
+                        break
                 raw = await reading
                 if not raw:
                     break
@@ -271,16 +334,27 @@ class Sandbox:
                 if kind == "model" and job["kind"] == "run":
                     calls += 1
                     body = json.loads(base64.b64decode(msg["body"], validate=True))
+                    if harness:
+                        messages_body(body, [job["model"], *job["members"]])
                     self.emit(
                         "status",
                         f"第 {calls} 轮 · "
-                        + ("离线模拟模型响应" if vendor == "fixture" else job["model"]),
+                        + (
+                            "离线模拟模型响应" if vendor == "fixture" else body["model"]
+                        ),
                     )
-                    if outgoing:
-                        raise RunError("不支持并行模型请求")
+                    rid = msg["id"]
+                    if (
+                        type(rid) is not int
+                        or rid in outgoing
+                        or len(outgoing) >= (job["limit"] + 1 if harness else 1)
+                    ):
+                        raise RunError("重复或超额的并行模型请求")
                     if job.get("tools") is False:
                         body.update(tools=[], tool_choice="none")
-                    outgoing = asyncio.create_task(relay(msg["id"], body, calls))
+                    outgoing[rid] = asyncio.create_task(relay(rid, body, calls))
+                elif kind == "harness" and harness and self.harness_event:
+                    self.harness_event(msg)
                 elif (
                     kind == "checkpoint" and job.get("checkpoints") and self.checkpoint
                 ):
@@ -304,10 +378,17 @@ class Sandbox:
                         "merge": "merge",
                     }[job["kind"]]
                 ):
+                    if outgoing:
+                        raise RunError("模型尚未完成，拒绝提前保存工作区")
                     return msg
                 elif kind == "error":
                     raise RunError(
-                        "Codex / Docker 执行中断：" + str(msg["message"])[:380]
+                        (
+                            "Harness 执行中断："
+                            if harness
+                            else "Codex / Docker 执行中断："
+                        )
+                        + str(msg["message"])[:380]
                     )
                 elif kind in (
                     "status",
@@ -335,7 +416,7 @@ class Sandbox:
                     await asyncio.wait_for(write({"kind": "interrupt", **turn}), 0.5)
             raise
         finally:
-            tasks = [t for t in (reading, outgoing, listener) if t]
+            tasks = [t for t in (reading, *outgoing.values(), listener) if t]
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

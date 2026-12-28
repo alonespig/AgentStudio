@@ -17,7 +17,7 @@ import { once } from "node:events";
 
 // Bound the lifetime even if the SSH client disappears.
 setTimeout(() => process.exit(124), 640000).unref();
-let answer = "", piAgent,control;
+let answer = "", piAgent,control, harness, harnessJob;
 const work = "/work/repo";
 const home = "/tmp/codex";
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -386,7 +386,12 @@ const streamed = new Set();
 const pending = new Map();
 const httpResponses = new Map();
 const server = createServer(async (req, res) => {
-  if (req.method !== "POST" || req.url !== "/v1/responses") {
+  if(harnessJob && req.method==="GET" && req.url==="/models"){
+    res.writeHead(200,{"content-type":"application/json"});
+    res.end(JSON.stringify({object:"list",data:[...new Set([harnessJob.model,...harnessJob.members])].map(id=>({id,object:"model",owned_by:"deepseek"}))}));
+    return;
+  }
+  if (req.method !== "POST" || req.url !== (harnessJob ? "/v1/messages" : "/v1/responses")) {
     res.writeHead(404).end();
     return;
   }
@@ -400,7 +405,7 @@ const server = createServer(async (req, res) => {
     }
     parts.push(chunk);
   }
-  if (httpResponses.size) {
+  if (httpResponses.size >= (harnessJob ? harnessJob.limit+1 : 1)) {
     res.writeHead(429).end();
     return;
   }
@@ -492,6 +497,16 @@ async function execute(job) {
   }
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
+  if(job.engine==="dsh"){
+    harnessJob=job;
+    const {runHarness}=await import("./dsh/engine.mjs");
+    const answer=await runHarness(job,"http://127.0.0.1:"+server.address().port,event=>{
+      send(event);
+      if(event.event==="exit" || event.event==="edit") checkpoint?.();
+    },agent=>{harness=agent});
+    send({kind:"snapshot",files:snapshot(),answer});
+    return;
+  }
   if(job.engine==="pi"){
     const {runPi}=await import("./pi/engine.mjs")
     const answer=await runPi(job,"http://127.0.0.1:"+server.address().port+"/v1",event=>{
@@ -600,6 +615,7 @@ function handle(line) {
     case "check":
       return runCheck(job);
     case "steer":
+      if(harness)return harness(job);
       if(piAgent){
         piAgent.steer({role:"user",content:job.text,timestamp:Date.now()})
         return send({kind:"status",message:"指令已加入 Pi 队列"})
@@ -610,6 +626,7 @@ function handle(line) {
       }).then(()=>send({kind:"status",message:"已将补充指令送达当前 Agent"}))
         .catch(()=>send({kind:"warning",message:"当前回合无法接收指令，请在下一轮继续"}));
     case "interrupt":
+      if(harness)return harness(job);
       if(control)return control({action:"stop"})
       if(piAgent)return piAgent.abort()
       return rpc("turn/interrupt", {
