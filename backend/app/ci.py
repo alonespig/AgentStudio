@@ -245,7 +245,7 @@ def enqueue(db, run, ci):
     if repair["round"] > MAX_ROUNDS:
         ci["message"] = "已达到 2 轮 CI 返工上限，请人工排查"
         return
-    if source.team and not repair["agents"]:
+    if source.team and source.team.get("engine") != "dsh" and not repair["agents"]:
         ci["message"] = "缺少原开发任务记录，请人工排查"
         return
     if db.scalar(
@@ -269,6 +269,10 @@ def enqueue(db, run, ci):
         if source.team
         else None
     )
+    if team and source.team.get("engine") == "dsh":
+        from .harness import new_team
+
+        team = new_team(team["pool"])
     child = Run(
         project_id=run.project_id,
         owner_id=run.owner_id,

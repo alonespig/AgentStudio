@@ -1,4 +1,7 @@
-"""One leader, bounded dependency scheduling and deterministic three-way integration."""
+"""Offline self-check and legacy CI repair for previously approved PRs.
+
+Real collaboration runs through app.harness, never through the fixture scheduler.
+"""
 
 import asyncio
 import json
@@ -11,10 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .config import settings
 from .db import now
 from .environments import Environment
-from .forge import digest
-from .peers import Peers
 from .review import MAX_REWORK, inspect_candidate
-from .routing import route
 from .sandbox import Sandbox, compare, finalize
 from .snapshots import RunError, load_skills, source, validate_files
 
@@ -223,15 +223,10 @@ async def collaborate(run, keys, emit, patches):
     team.update(reviews=[], max_rework=MAX_REWORK)
     pool = team["pool"]
     demo = run.vendor == "fixture"
-    workspace = getattr(run, "workspace", None)
     root = (
-        workspace.files
-        if workspace
-        else (
-            await source(run.repository, run.owner_id)
-            if (run.repository or {}).get("private")
-            else await source(run.repository)
-        )
+        await source(run.repository, run.owner_id)
+        if (run.repository or {}).get("private")
+        else await source(run.repository)
     )
     from .library import worker_bundle
 
@@ -251,8 +246,6 @@ async def collaborate(run, keys, emit, patches):
             emit,
         )
         if run.repository
-        else workspace.env
-        if workspace
         else None
     )
     box = Sandbox(run.id, emit, env)
@@ -260,7 +253,7 @@ async def collaborate(run, keys, emit, patches):
     team["runtime"] = (
         "gVisor" if settings.studio_runtime in ("rootless", "runsc") else "Docker"
     )
-    if not run.repository and not workspace:
+    if not run.repository:
         if (await box.run({"kind": "check", "files": root}))["passed"]:
             raise RunError("样例基线应当未通过测试")
         emit("test", "已复现订单分页错误")
@@ -290,8 +283,6 @@ async def collaborate(run, keys, emit, patches):
                 emit(kind, message, actor)
 
         host = Sandbox(run.id, log, env)
-        if workspace:
-            return await workspace.invoke(row, files, prompt, log)
         result = await host.run(
             {
                 "kind": "run",
@@ -359,24 +350,6 @@ async def collaborate(run, keys, emit, patches):
         leader["status"] = "failed"
         raise
     done(leader)
-    if workspace:
-        team["routes"] = {}
-        for i, t in tasks.items():
-            pinned = bool(team.get("planned")) or (
-                bool(team.get("manual")) and not t.auto
-            )
-            reason = route(t, pool, team.get("smart", False), pinned)
-            if not pinned and team.get("smart"):
-                t.auto = True
-            selected = pool[t.slot - 1]
-            if selected.get("readonly") and not (t.analysis or t.review):
-                raise RunError("只读角色不能承担开发任务")
-            team["routes"][f"A{i}"] = {"model": selected["model"], "reason": reason}
-            emit("status", f"{selected['model']} · {reason}", f"A{i}")
-    if workspace and run.session["mode"] == "plan":
-        run.session["plan"] = [t.model_dump() for t in tasks.values()]
-        run.session["answer"] = "计划已生成。可调整分工，确认后执行。"
-        return "", [], None
     team["phase"] = "developing"
     agents = {}
     ancestors = {}
@@ -389,24 +362,13 @@ async def collaborate(run, keys, emit, patches):
         agents[i].update(
             read_only=t.review or t.analysis, analysis=t.analysis, attempt=0
         )
-        if workspace:
-            agents[i].update(
-                task_paths=t.paths,
-                task_skills=t.skills,
-                engine=(t.engine if team.get("manual") else None)
-                or team.get("member_engine", "codex"),
-            )
-        elif repair:
+        if repair:
             original = next(a for a in repair["agents"] if a["id"] == f"A{i}")
             agents[i].update(
                 role_paths=original.get("role_paths", []),
                 task_paths=original.get("task_paths", []),
                 tools=original.get("tools", True),
             )
-    if workspace:
-        team["planned"] = [t.model_dump() for t in tasks.values()]
-        workspace.prepare(tasks, agents, ancestors, patches)
-        changes.update(workspace.reused)
     emit("status", f"已创建 {len(tasks)} 个子 Agent，最多并行 {team['limit']} 个")
 
     team["audit"] = {
@@ -424,12 +386,6 @@ async def collaborate(run, keys, emit, patches):
         "attempt": 0,
     }
 
-    peers = (
-        Peers(team, agents, workspace, emit)
-        if workspace and len(agents) > 1 and team.get("dialogue", True)
-        else None
-    )
-
     async def develop(i, previous, requests):
         row, t = agents[i], tasks[i]
         try:
@@ -443,10 +399,6 @@ async def collaborate(run, keys, emit, patches):
                 if i in previous and not row["read_only"]
                 else base
             )
-            if workspace and not row["read_only"]:
-                restored = workspace.resume_seed(row, base)
-                if restored != base:
-                    seed = restored
             if t.analysis:
                 mandate = "只读分析，不要修改任何文件。输出具体结论、相关路径和开发建议，供后续任务参考。"
             elif t.review:
@@ -461,7 +413,7 @@ async def collaborate(run, keys, emit, patches):
             findings = {
                 f"A{dep}": agents[dep]["validation"]
                 for dep in sorted(ancestors[i])
-                if tasks[dep].analysis or (workspace and agents[dep].get("validation"))
+                if tasks[dep].analysis
             }
             if findings:
                 prompt += (
@@ -480,11 +432,7 @@ async def collaborate(run, keys, emit, patches):
                 if i in requests
                 else {1: "fix", 2: "tests", 3: "review"}.get(i, "")
             )
-            result = (
-                await peers.develop(row, seed, prompt, mode, invoke)
-                if peers
-                else await invoke(row, seed, prompt, mode)
-            )
+            result = await invoke(row, seed, prompt, mode)
             after = validate_files(result["files"])
             if t.analysis:
                 if after != base:
@@ -512,8 +460,6 @@ async def collaborate(run, keys, emit, patches):
                     raise RunError(f"A{i} 没有生成代码改动，已阻止合并")
                 row["paths"] = diff["paths"]
                 patches[row["id"]] = diff["diff"]
-                if workspace:
-                    workspace.record(row, base, after)
             changes[i] = (base, after)
             if row["status"] != "rejected":
                 row.pop("pending_rework", None)
@@ -560,20 +506,6 @@ async def collaborate(run, keys, emit, patches):
 
     selected = set(agents) - set(changes)
     requests = {}
-    if workspace:
-        for i in list(selected):
-            row = agents[i]
-            if (
-                row["read_only"]
-                and row["status"] == "succeeded"
-                and ancestors[i].issubset(changes)
-            ):
-                merged = await integrate(box, root, changes, ancestors[i])
-                changes[i] = (merged, merged)
-                selected.remove(i)
-            feedback = workspace.previous.get(row["id"], {}).get("pending_rework")
-            if feedback:
-                requests[i] = feedback
     while True:
         for i in selected:
             if requests:
@@ -586,7 +518,7 @@ async def collaborate(run, keys, emit, patches):
             box,
             root,
             after,
-            run.repository or ({"local": True} if workspace else None),
+            run.repository,
             emit,
             run.checks,
         )
@@ -595,11 +527,6 @@ async def collaborate(run, keys, emit, patches):
         )
         if not requests:
             team["phase"] = "merging"
-            if workspace:
-                run.session["candidate_digest"] = digest(after)
-                run.session["answer"] = (
-                    team["reviews"][-1]["summary"] + " 请在工作区顶部审查并合并。"
-                )
             emit("status", "主 Agent 审查通过，已生成候选补丁")
             return result
         team["phase"] = "reworking"

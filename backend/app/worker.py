@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .ci import monitor
 from .db import Run, RunEvent, User, engine, now
+from .harness import run_harness
 from .integrations import get_connection, vault
 from .limits import ExecutionLimit, phase, task_seconds
 from .publisher import claim_delivery, process_delivery
@@ -209,6 +210,12 @@ async def process(run):
         task = asyncio.create_task(
             workspace.execute(patches)
             if workspace
+            else run_harness(run, keys, emit)
+            if run.team
+            and (
+                run.team.get("engine") == "dsh"
+                or (not run.repair and run.vendor != "fixture")
+            )
             else collaborate(run, keys, emit, patches)
             if run.team
             else execute(

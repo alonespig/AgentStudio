@@ -262,16 +262,14 @@ def resume(rid: int, form: Consent, user: Current, db: DB):
     options["resumed_from"] = run.id
     team = None
     if run.team:
+        if run.team.get("engine") != "dsh":
+            raise HTTPException(409, "旧任务保留原分支和草稿，请审查后在新会话继续")
         team = {
             k: deepcopy(run.team[k])
             for k in (
                 "pool",
                 "limit",
-                "smart",
-                "dialogue",
-                "member_engine",
-                "manual",
-                "planned",
+                "engine",
             )
             if k in run.team
         }

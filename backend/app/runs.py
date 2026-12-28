@@ -17,6 +17,7 @@ from .config import settings
 from .db import DB, Project, Run, RunEvent, User, now
 from .fixture import DEMO_TASK
 from .forge import IssueRef, digest, resolve_issue, token
+from .harness import new_team
 from .integrations import get_connection
 from .library import catalog as skill_catalog
 from .snapshots import SAMPLE_TASK
@@ -164,6 +165,10 @@ def submit(project_id: int, form: Submission, user: Current, db: DB):
             "phase": "queued",
             "agents": [],
         }
+        if form.vendor != "fixture":
+            if form.vendor != "deepseek":
+                raise HTTPException(422, "协作需要 DeepSeek 主模型")
+            team = new_team(pool)
     run = Run(
         team=team,
         issue=issue,

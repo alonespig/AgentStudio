@@ -1,6 +1,5 @@
 """Conversation turn submission and account-scoped model resolution."""
 
-import json
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -8,16 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from .auth import Current
-from .config import settings
 from .costs import quote
 from .db import DB, Project, Run, RunEvent, now
 from .forge import IssueRef, read_issues, token
+from .harness import new_team
 from .integrations import get_connection
 from .library import agents, catalog
 from .rooms import branch_of, idle, room_for, writable
 from .runs import ACTIVE, Summary
 from .snapshots import RunError
-from .team import Task, parse_plan
 
 router = APIRouter()
 
@@ -30,14 +28,10 @@ class Turn(BaseModel):
     folder: str = Field(default=".", max_length=320)
     leader: str = Field(default="", max_length=200)
     members: list[str] = Field(default_factory=list, max_length=6)
-    tasks: list[Task] = Field(default_factory=list, max_length=6)
     skills: list[str] | None = Field(default=None, max_length=10)
     prompt: str = Field(default="", max_length=6000)
     share: bool = False
-    dialogue: bool = True
-    smart: bool = False
-    engine: Literal["codex", "pi"] = "codex"
-    member_engine: Literal["codex", "pi"] = "codex"
+    engine: Literal["codex", "pi", "dsh"] = "codex"
     remember: bool = False
     issue: IssueRef | None = None
 
@@ -85,6 +79,8 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
         raise HTTPException(409, "已有任务正在执行")
     project = db.get(Project, room.project_id)
     mode = form.mode
+    if form.engine == "dsh" and mode not in ("team", "plan", "check"):
+        raise RunError("DeepSeek Harness 请使用自动协作模式")
     if "\\u0000" in form.model_dump_json():
         raise RunError("内容包含无效字符")
     team = None
@@ -133,31 +129,23 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
         profiles = {a["name"]: a for a in agents(user, db)}
         lead = resolve(db, uid, profiles, form.leader)
         selected = project.skills if form.skills is None else form.skills
-        if mode in ("team", "plan"):
-            if branch != room.branches[0]:
-                raise RunError("请在集成分支上发起协作")
-            pool = [resolve(db, uid, profiles, k) for k in form.members] or [lead]
-            team = {
-                "pool": pool,
-                "agents": [],
-                "limit": settings.studio_team_limit,
-                "phase": "queued",
-                "dialogue": form.dialogue,
-                "smart": form.smart,
-                "member_engine": form.member_engine,
-            }
-            if form.tasks:
-                raw = {"tasks": [t.model_dump() for t in form.tasks]}
-                tasks = parse_plan(json.dumps(raw), len(pool), manual=True)
-                for t in tasks:
-                    if pool[t.slot - 1].get("readonly") and not (
-                        t.analysis or t.review
-                    ):
-                        raise RunError("只读角色不能承担开发任务")
-                team["manual"] = [t.model_dump() for t in tasks]
+        if mode == "plan":
+            mode = "ask"
+            prompt = "仅分析当前仓库，提供实施计划和验证方法，禁止修改文件。\n" + prompt
+        if mode == "team":
+            if (
+                lead["vendor"] != "deepseek"
+                or lead.get("readonly")
+                or not lead.get("tools", True)
+            ):
+                raise RunError("自动协作需要可写且启用工具的 DeepSeek 主模型")
+            pool = [resolve(db, uid, profiles, k) for k in form.members]
+            team = new_team(
+                pool or [{"vendor": lead["vendor"], "model": lead["model"]}]
+            )
     session = {
         "mode": mode,
-        "engine": form.engine,
+        "engine": "dsh" if team else "codex" if form.engine == "dsh" else form.engine,
         "remember": form.remember and mode in ("ask", "team", "plan", "solo"),
         "folder": form.folder,
         "branch": form.branch,
@@ -168,8 +156,6 @@ def submit(cid: int, form: Turn, user: Current, db: DB):
     names = set(selected)
     for profile in [lead, *(team or {}).get("pool", [])]:
         names.update(profile.get("skills", []))
-    for t in form.tasks:
-        names.update(t.skills)
     available = catalog(db, uid)
     if not names <= available.keys():
         raise RunError("所选技能已失效")
@@ -212,6 +198,8 @@ def steer(rid: int, form: Directive, user: Current, db: DB):
         or run.session["mode"] in ("check", "preview", "ide")
     ):
         raise HTTPException(409, "当前任务未在执行，请发起下一轮")
+    if (run.team or {}).get("engine") == "dsh" and form.actor not in ("all", "lead"):
+        raise HTTPException(422, "请向主 Agent 补充要求，由它协调成员")
     if not form.message.strip() or "\0" in form.message:
         raise HTTPException(422, "请输入补充指令")
     if (

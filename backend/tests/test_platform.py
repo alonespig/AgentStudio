@@ -538,7 +538,7 @@ def test_personal_library(client):
     assert client.get("/api/skills/inspect-form/download").status_code == 404
 
 
-def test_turn_worker_and_team_branches(client, monkeypatch):
+def test_turn_worker_and_shared_harness(client, monkeypatch):
     import asyncio
 
     from app import recovery, work, worker
@@ -583,11 +583,18 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
             return {"diff": "patch", "paths": ["foo.py"]}
         if job["kind"] == "run":
             files = job["files"].copy()
-            if "最终代码审查" in job["prompt"]:
-                answer = '{"approved":true,"summary":"通过","findings":[]}'
+            if job.get("engine") == "dsh":
+                assert job["members"] == ["pro"]
+                assert job["checkpoints"] and job["limit"] == 8
+                for i in range(1, 4):
+                    box.harness_event({"actor": f"A{i}", "event": "start"})
+                    box.harness_event(
+                        {"actor": f"A{i}", "event": "finish", "success": True}
+                    )
+                files["bar.py"] = b64(b"print(1)")
             else:
                 files["foo.py"] = b64(str(len(files)).encode())
-                answer = "OK"
+            answer = "OK"
             return {"files": files, "answer": answer}
         return {"code": 0, "output": "", "ms": 1}
 
@@ -617,12 +624,22 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
     assert turn("ask")["status"] == "failed"
     assert turn("solo")["status"] == "succeeded"
     assert client.get(url).json()["files"] == ["foo.py"]
-    team = turn("team", tasks=[{"title": "改文件", "task": "改动"}])
+    before = client.get(url).json()["branches"]
+    team = turn("team")
     assert team["status"] == "succeeded", client.get(
         url + "/events?rid=" + str(team["id"])
     ).text
-    branches = client.get(url).json()["branches"]
-    assert len(branches) == 2 and branches[1]["state"] == "open"
+    assert team["session"]["engine"] == "dsh"
+    assert [a["id"] for a in team["team"]["agents"]] == ["lead", "A1", "A2", "A3"]
+    assert all(
+        a["status"] == "succeeded" and "branch" not in a for a in team["team"]["agents"]
+    )
+    room = client.get(url).json()
+    branches = room["branches"]
+    assert len(branches) == len(before) == 1
+    assert branches[0]["name"] == before[0]["name"]
+    assert branches[0]["head"] == team["session"]["commit"] != before[0]["head"]
+    assert set(room["files"]) == {"foo.py", "bar.py"}
     assert turn("check")["session"]["publish_head"] == branches[0]["head"]
     merge = f"/api/runs/{team['id']}/integrate"
     consent = {
@@ -630,23 +647,8 @@ def test_turn_worker_and_team_branches(client, monkeypatch):
         "target": branches[0]["head"],
         "fingerprint": team["fingerprint"],
     }
-    assert client.post(merge, json={**consent, "confirm": False}).status_code == 422
-    assert (
-        client.post(merge, json={**consent, "fingerprint": "a" * 64}).status_code == 409
-    )
+    assert client.post(merge, json=consent).status_code == 409
     assert client.get(url).json()["branches"] == branches
-    checking = client.post(merge, json=consent)
-    assert checking.status_code == 202, checking.text
-    assert client.post(merge, json=consent).json()["id"] == checking.json()["id"]
-    merged = client.get(url).json()["branches"]
-    assert merged[1]["state"] == "merged"
-    assert (
-        merged[1]["merged"] == merged[0]["head"] == checking.json()["session"]["head"]
-    )
-    asyncio.run(worker.process(worker.claim()))
-    report = client.get("/api/runs/" + str(checking.json()["id"])).json()
-    assert report["session"]["publish_head"] == merged[0]["head"]
-    assert report["session"]["source_run"] == team["id"]
     samples = client.get("/api/metrics").json()
     assert len(samples) == 3 and samples[0]["mode"] == "team"
     preview = turn("preview")
