@@ -18,7 +18,6 @@ from .limits import HARNESS_SECONDS
 from .snapshots import RunError, b64, load_skills, source, validate_files
 
 IMAGE = "agentstudio-sandbox:0.180.0-team1"
-HARNESS_OUTPUT_TOKENS = 65_536
 ENDPOINTS = {
     "openai": "https://api.openai.com/v1/responses",
     "deepseek": "https://api.deepseek.com/responses",
@@ -63,11 +62,12 @@ def messages_body(request, allowed):
     for tool in body.get("tools", []):
         if not isinstance(tool, dict) or "type" in tool or "input_schema" not in tool:
             raise RunError("Harness 仅允许本地工具")
-    # Honor smaller context-aware caps from DSH, never allow a guest to raise ours.
-    requested = body.get("max_tokens", HARNESS_OUTPUT_TOKENS)
-    if type(requested) is not int or requested < 1:
-        raise RunError("Harness 单次输出额度无效")
-    body.update(stream=True, max_tokens=min(requested, HARNESS_OUTPUT_TOKENS))
+    # Leave output sizing to Harness and the provider, including omission.
+    if "max_tokens" in body:
+        requested = body["max_tokens"]
+        if type(requested) is not int or requested < 1:
+            raise RunError("Harness 单次输出额度无效")
+    body["stream"] = True
     return body
 
 
@@ -231,11 +231,7 @@ class Sandbox:
             job = {**job, "layer": {"node": layer["node"], "python": layer["python"]}}
         harness = job.get("engine") == "dsh" and job["kind"] == "run"
         if harness:
-            job = {
-                **job,
-                "max_tokens": HARNESS_OUTPUT_TOKENS,
-                "hard_timeout": HARNESS_SECONDS + 40,
-            }
+            job = {**job, "hard_timeout": HARNESS_SECONDS + 40}
         name = "agentstudio-" + uuid4().hex
         command = (
             [

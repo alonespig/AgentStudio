@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.harness import Projection, new_team
-from app.sandbox import HARNESS_OUTPUT_TOKENS, check_request_budget, messages_body
+from app.sandbox import check_request_budget, messages_body
 from app.snapshots import RunError
 
 
@@ -108,12 +108,7 @@ def test_relay_only_allows_selected_models_and_local_tools():
     }
     body = messages_body(request, ["flash"])
     assert "baseURL" not in body and "headers" not in body and body["stream"]
-    assert body["max_tokens"] == HARNESS_OUTPUT_TOKENS == 65536
-    for requested, expected in [(4096, 4096), (10**10, HARNESS_OUTPUT_TOKENS)]:
-        assert (
-            messages_body({**request, "max_tokens": requested}, ["flash"])["max_tokens"]
-            == expected
-        )
+    assert "max_tokens" not in body
     for invalid in (0, -1, True, 1.5, "100", None):
         with pytest.raises(RunError, match="额度"):
             messages_body({**request, "max_tokens": invalid}, ["flash"])
@@ -121,6 +116,12 @@ def test_relay_only_allows_selected_models_and_local_tools():
         messages_body(request, ["pro"])
     with pytest.raises(RunError):
         messages_body({**request, "tools": [{"type": "web_search"}]}, ["flash"])
+
+
+@pytest.mark.parametrize("requested", [1, 4096, 65_537, 256_000, 1_000_000])
+def test_relay_preserves_harness_output_size(requested):
+    request = {"model": "flash", "messages": [], "max_tokens": requested}
+    assert messages_body(request, ["flash"])["max_tokens"] == requested
 
 
 @pytest.mark.parametrize("harness,limit", [(True, 120), (False, 40)])
@@ -197,7 +198,8 @@ def test_harness_recovers_a_truncated_tool_call_in_place(monkeypatch, exhausted)
     requests, drafts, progress, events = [], [], [], []
 
     async def http(endpoint, body, key, headers):
-        assert body["max_tokens"] == HARNESS_OUTPUT_TOKENS
+        # The pinned Harness SDK chooses a larger budget on this short context.
+        assert body["max_tokens"] > 65_536
         requests.append(body["messages"])
         seq = len(requests)
         assert seq <= 4

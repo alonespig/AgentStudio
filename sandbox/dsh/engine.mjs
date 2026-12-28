@@ -345,7 +345,6 @@ export async function runHarness(job, url, send, onControl) {
       cwd: process.cwd(),
       provider,
       model: job.model,
-      maxTokens: job.max_tokens,
     });
     if (
       hello.serverInfo?.name !== "deepseek-harness-sdk-runtime" ||
